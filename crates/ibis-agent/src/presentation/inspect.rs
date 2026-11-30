@@ -8,9 +8,8 @@
 use ibis_doc_model::drawing::Fill;
 use ibis_doc_model::geometry::EMU_PER_POINT;
 use ibis_doc_model::model::{Presentation, Shape, ShapeKind, Slide};
-use serde::Serialize;
-
 use ibis_doc_model::text::{RunStyle, TextBody};
+use serde::Serialize;
 
 use super::text::read_paragraphs;
 use crate::shared::{Mark, TextFormat, hex, marks};
@@ -182,7 +181,7 @@ pub(crate) fn pt(emu: i64) -> f64 {
 
 fn color_of(fill: &Fill) -> Option<String> {
     match fill {
-        Fill::Solid(color) => Some(format!("#{:06X}", color.rgb.0)),
+        Fill::Solid(color) => Some(hex(color.rgb)),
         _ => None,
     }
 }

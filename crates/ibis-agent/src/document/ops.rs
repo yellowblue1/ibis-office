@@ -17,6 +17,7 @@ use ibis_doc_model::{Document, EMU_PER_POINT, Presentation};
 use ibis_pptx::Source;
 use serde::{Deserialize, Serialize};
 
+use super::parts::shown_parts;
 use crate::shared::{Align, List, ParagraphFormat, Text, TextFormat, font_size, has_line_break, holdable, occurrences, rgb};
 use crate::{OpError, Planned};
 
@@ -699,17 +700,9 @@ fn block_id(block: &Block) -> u32 {
     }
 }
 
-/// The lists of blocks the document's text is in: the body, then every header and footer.
+/// The lists of blocks the text the agent reads is in: the body, then the headers and footers the pages show.
 fn text_lists(doc: &FlowDocument) -> Vec<&[Block]> {
-    let mut lists: Vec<&[Block]> = vec![&doc.body, &doc.header, &doc.footer, &doc.header_first, &doc.footer_first, &doc.header_even, &doc.footer_even];
-    for b in &doc.body {
-        if let Block::Paragraph(p) = b
-            && let Some(section) = &p.section
-        {
-            lists.extend(section.parts.iter().flatten().map(Vec::as_slice));
-        }
-    }
-    lists
+    std::iter::once(doc.body.as_slice()).chain(shown_parts(doc).into_iter().map(|p| p.blocks)).collect()
 }
 
 /// The paragraphs of `blocks`, those in tables' cells too, in order.

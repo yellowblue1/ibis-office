@@ -86,8 +86,9 @@ type: "table", cells }` (each cell's paragraphs, by row), each with its `marks` 
 table's against the first character of each cell, which `set_cell` keeps). `headers_footers` lists the headers and footers
 with text that pages show: `{ part, section?, blocks }`, `part` one of `header`, `footer`, `first_page_header` (when the
 section has 異なる先頭ページ), `first_page_footer`, `even_page_header` (when the document has 奇数/偶数ページ別指定),
-`even_page_footer`, `section` (from 1) when the document has more than one, and `blocks` as the body's. `dirty` says whether there are changes not saved. `revisions: true` says the document has
-tracked changes (変更履歴) not yet accepted or rejected: its text reads as accepting them would leave it (deleted text left
+`even_page_footer`, `section` (from 1) when the document has more than one, and `blocks` as the body's. A header a section
+takes from the one before (前と同じ) is listed once, under the section that holds it. `dirty` says whether there are
+changes not saved. `revisions: true` says the document has tracked changes (変更履歴) not yet accepted or rejected: its text reads as accepting them would leave it (deleted text left
 out), and it is not edited until the person accepts or rejects them.
 
 A paragraph's `text` is one string. A line break within it (Shift+Enter) reads as `\n`, and is not written: text given holds
@@ -104,17 +105,17 @@ Operations are applied as a presentation's are: a list whole or not at all, a re
 Sizes are in points, colours `#RRGGBB`. A paragraph or a table is named by its id, or by the `as` name of one an earlier
 operation of the list made. The operations that change a paragraph or a table where it is (`set_text`, `replace_text`,
 `format_text`, `format_paragraphs`, `set_style`, `set_cell`) take those of the headers and footers as the body's; the others
-add, move or remove the body's blocks and a body's table's rows. A document that records changes (変更履歴の記録), has tracked changes, is protected
-against editing or is marked as final is not edited; one whose formatting is protected (書式の制限) is not formatted. An edit
-does what the Word editor's does besides: a comment or a note whose marked text it deletes goes with it, and a style that
-updates itself (スタイルを自動的に更新する) takes the format given to its paragraph.
+add, move or remove the body's blocks and a body's table's rows. A document that records changes (変更履歴の記録), has
+tracked changes (in the body or a header or footer the summary lists), is protected against editing or is marked as final
+is not edited; one whose formatting is protected (書式の制限) is not formatted. An edit does what the Word editor's does
+besides: a comment or a note whose marked text it deletes goes with it, and a style that updates itself (スタイルを自動的に更新する) takes the format given to its paragraph.
 
 | `op` | Fields |
 | --- | --- |
 | `insert_paragraphs` | `text` (paragraphs), `after?` or `before?` (a block; neither: at the end), `style?` (by name; `Normal`), `as?` (names the first); `created` lists all their ids |
 | `set_text` | `paragraph`, `text` (one paragraph's: it takes the format of its first character; a paragraph with a picture, a field or a comment's mark is changed with `replace_text`) |
 | `delete` | `blocks` (paragraphs and tables; the document keeps a paragraph at its end) |
-| `replace_text` | `find`, `replace`, `paragraph?` (a paragraph or a table; else the body, the headers and the footers, and their tables' cells; says how many it `replaced`) |
+| `replace_text` | `find`, `replace`, `paragraph?` (a paragraph or a table; else the body, the headers and footers the summary lists, and their tables' cells; says how many it `replaced`) |
 | `format_text` | `paragraph`, or `table` and `cell` `[row, column]`; `format` `{bold?, italic?, underline?, size?, color?, font?}`, `match?` |
 | `format_paragraphs` | `paragraphs` (a table: its cells'), `format` `{align? (left, center, right, justify), list? (none, bullet, numbered), level?, space_before?, space_after?}` |
 | `set_style` | `paragraphs` (a table: its cells'), `style` (a name of `styles`; Word's usual ones the file lacks are defined as Word's default style set has them) |

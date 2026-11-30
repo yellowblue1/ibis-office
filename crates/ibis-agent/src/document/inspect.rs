@@ -7,9 +7,10 @@
 //! bytes give the same ids. An id once given is not given again while the file is open, even after its block is deleted.
 
 use ibis_doc_model::Presentation;
-use ibis_doc_model::flow::{Block, FlowDocument, FlowParagraph, FlowRun, FlowRunKind, FlowRunStyle, FlowStyles, PartKind, StyleKind};
+use ibis_doc_model::flow::{Block, FlowDocument, FlowParagraph, FlowRun, FlowRunKind, FlowRunStyle, FlowStyles, StyleKind};
 use serde::Serialize;
 
+use super::parts::shown_parts;
 use crate::shared::{Mark, TextFormat, hex, marks};
 
 #[derive(Debug, Serialize)]
@@ -80,55 +81,17 @@ pub fn inspect(model: &Presentation, name: &str, dirty: bool) -> Inspection {
     }
 }
 
-/// Each section's own headers and footers that its pages show (not those it takes from the section before), the last
-/// section's being the document's.
+/// The headers and footers with text that some page shows.
 fn headers_footers(doc: &FlowDocument) -> Vec<PartInfo> {
-    let earlier: Vec<_> = doc.body.iter().filter_map(|b| if let Block::Paragraph(p) = b { p.section.as_deref() } else { None }).collect();
-    let sections = earlier.len() + 1;
-    let numbered = |n: usize| (sections > 1).then_some(n);
-    let mut out = Vec::new();
-    // A first page's header shows only in a section that has one (異なる先頭ページ), the even pages' only in a document
-    // that has them (奇数/偶数ページ別指定).
-    let shown = |kind: PartKind, title_page: bool| match kind {
-        PartKind::HeaderFirst | PartKind::FooterFirst => title_page,
-        PartKind::HeaderEven | PartKind::FooterEven => doc.even_and_odd,
-        PartKind::Header | PartKind::Footer => true,
-    };
-    for (n, setup) in earlier.iter().enumerate() {
-        for kind in PartKind::ALL.into_iter().filter(|&k| shown(k, setup.title_page)) {
-            if let Some(blocks) = &setup.parts[kind.index()] {
-                out.extend(part_info(doc, kind, numbered(n + 1), blocks));
-            }
-        }
-    }
-    for (kind, blocks) in [
-        (PartKind::Header, &doc.header),
-        (PartKind::Footer, &doc.footer),
-        (PartKind::HeaderFirst, &doc.header_first),
-        (PartKind::FooterFirst, &doc.footer_first),
-        (PartKind::HeaderEven, &doc.header_even),
-        (PartKind::FooterEven, &doc.footer_even),
-    ] {
-        if shown(kind, doc.title_page) {
-            out.extend(part_info(doc, kind, numbered(sections), blocks));
-        }
-    }
-    out
-}
-
-fn part_info(doc: &FlowDocument, kind: PartKind, section: Option<usize>, blocks: &[Block]) -> Option<PartInfo> {
-    if blocks.iter().all(|b| matches!(b, Block::Paragraph(p) if text(p).is_empty())) {
-        return None;
-    }
-    let part = match kind {
-        PartKind::Header => "header",
-        PartKind::Footer => "footer",
-        PartKind::HeaderFirst => "first_page_header",
-        PartKind::FooterFirst => "first_page_footer",
-        PartKind::HeaderEven => "even_page_header",
-        PartKind::FooterEven => "even_page_footer",
-    };
-    Some(PartInfo { part, section, blocks: blocks.iter().map(|b| block_info(doc, b)).collect() })
+    shown_parts(doc)
+        .into_iter()
+        .filter(|p| !p.blocks.iter().all(|b| matches!(b, Block::Paragraph(p) if text(p).is_empty())))
+        .map(|p| PartInfo {
+            part: p.name(),
+            section: (p.sections > 1).then_some(p.section + 1),
+            blocks: p.blocks.iter().map(|b| block_info(doc, b)).collect(),
+        })
+        .collect()
 }
 
 fn block_info(doc: &FlowDocument, block: &Block) -> BlockInfo {

@@ -5,6 +5,7 @@
 
 mod inspect;
 mod ops;
+mod parts;
 
 pub use inspect::{BlockInfo, Inspection, inspect};
 pub use ops::{Created, Op, plan};

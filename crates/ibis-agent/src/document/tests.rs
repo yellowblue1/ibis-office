@@ -313,6 +313,27 @@ fn headers_and_footers_are_read_and_changed_in_place() {
     model.flow = Some(std::sync::Arc::new(doc));
     session.document = ibis_doc_model::Document::new(model);
     assert_eq!(parts(&session), [("header", vec!["Internal use".to_string()])]);
+    let err = apply(&mut session, r#"{"op": "replace_text", "find": "Title", "replace": "x"}"#).unwrap_err();
+    assert!(err.message.contains("not in the text"), "text no page shows is not replaced: {err}");
+}
+
+/// A section that takes its headers and footers from the one before (前と同じ) shows that section's: a first page's
+/// header there is listed, once, under the section that holds it, even though that section's own pages do not show it.
+#[test]
+fn a_part_taken_from_the_section_before_is_listed_where_it_is_held() {
+    let session = with_headers();
+    let mut model = session.model().clone();
+    let mut doc = (*model.flow.take().unwrap()).clone();
+    let mut setup = ibis_doc_model::flow_command::section_setup(&doc, 0).unwrap();
+    setup.title_page = false;
+    let ibis_doc_model::flow::Block::Paragraph(p) = &mut doc.body[0] else { unreachable!() };
+    p.section = Some(setup.into());
+    doc.linked = [true; 6];
+    (doc.header, doc.header_first, doc.footer_first) = (Vec::new(), Vec::new(), Vec::new());
+    model.flow = Some(std::sync::Arc::new(doc));
+    let session = Session { document: ibis_doc_model::Document::new(model), ..session };
+    let listed: Vec<(&str, Option<usize>)> = read(&session).headers_footers.iter().map(|p| (p.part, p.section)).collect();
+    assert_eq!(listed, [("header", Some(1)), ("first_page_header", Some(1)), ("first_page_footer", Some(1))]);
 }
 
 /// A tracked change in a header is the person's to accept or reject, as one in the body is.
