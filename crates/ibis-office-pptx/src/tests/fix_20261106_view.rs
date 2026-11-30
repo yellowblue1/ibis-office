@@ -15,7 +15,24 @@ pub(crate) fn all() -> Vec<(&'static str, fn())> {
         ("pptx::fix_20261106_view_master_view_lists_the_masters_on_the_left", master_list_on_the_left),
         ("pptx::fix_20261106_view_slide_list_keeps_its_width_between_tabs", list_width_between_tabs),
         ("pptx::fix_20261106_view_clip_bar_time_is_inside_the_bar", clip_bar_time_inside),
+        ("pptx::embed_slide_list_hidden_gives_the_slide_the_width", slide_list_hidden),
     ]
+}
+
+/// `?slideList=0`: no slide list, and the slide's workspace starts at the left edge with the list's width added.
+fn slide_list_hidden() {
+    let mut s = Scenario::open("test/editing/pptx-plan.pptx");
+    let workspace = |s: &mut Scenario| s.with(|e, _| e.workspace_bounds.unwrap());
+    let shown = workspace(&mut s);
+    s.update(|e, _, cx| {
+        e.show_slide_list = false;
+        cx.notify();
+    });
+    s.settle();
+    s.screenshot("slide-list-hidden");
+    let hidden = workspace(&mut s);
+    assert!(hidden.origin.x < shown.origin.x, "the slide starts where the list was");
+    assert!(hidden.size.width > shown.size.width, "the slide takes the list's width");
 }
 
 fn mode_close_buttons() {

@@ -90,6 +90,7 @@ pub(crate) use media_compress::MediaQuality;
 pub(crate) mod threed_and_nav;
 
 use gpui_kit::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use ibis_doc_model::Presentation as Model;
 
 use crate::shell::editor::{SlideEditor, WorkspaceContent};
@@ -750,6 +751,7 @@ impl FormatEditor for Presentation {
             deferred(anchored().position(p.position).snap_to_window_with_margin(px(8.)).child(p.menu.clone())).with_priority(2)
         });
         let infobar = editor.render_infobar(cx);
+        let slide_list = editor.show_slide_list;
         let content = if editor.is_grid_view() {
             div()
                 .size_full()
@@ -762,7 +764,7 @@ impl FormatEditor for Presentation {
                 .flex_row()
                 .flex_1()
                 .min_h_0()
-                .child(editor.render_thumbnails(cx))
+                .when(slide_list, |d| d.child(editor.render_thumbnails(cx)))
                 .child(editor.render_notes_page_workspace(window, cx))
                 .children(popup)
                 .into_any_element()
@@ -772,8 +774,7 @@ impl FormatEditor for Presentation {
                 .flex_row()
                 .flex_1()
                 .min_h_0()
-                .child(editor.render_thumbnails(cx))
-                .child(editor.render_pane_divider(cx))
+                .when(slide_list, |d| d.child(editor.render_thumbnails(cx)).child(editor.render_pane_divider(cx)))
                 .child(
                     gpui_kit::component::v_flex()
                         .flex_1()

@@ -53,6 +53,20 @@ pub fn is_embedded() -> bool {
     EMBEDDED.load(Ordering::Relaxed)
 }
 
+static SHOW_SLIDE_LIST: AtomicBool = AtomicBool::new(true);
+
+/// Whether a presentation shows its slide list (thumbnails and outline) left of the slide (`?slideList=0` or
+/// `ibisOfficeOptions.slideList` hides it): a page that lays the editor in a narrow pane gives the slide the whole
+/// width. Called by `www/main.ts` before `run`.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+pub fn set_slide_list(shown: bool) {
+    SHOW_SLIDE_LIST.store(shown, Ordering::Relaxed);
+}
+
+pub fn show_slide_list() -> bool {
+    SHOW_SLIDE_LIST.load(Ordering::Relaxed)
+}
+
 #[allow(dead_code)]
 pub(crate) fn show_close() -> bool {
     CLOSE.load(Ordering::Relaxed)

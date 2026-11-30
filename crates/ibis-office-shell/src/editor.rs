@@ -575,6 +575,8 @@ pub struct SlideEditor {
     pub show_menu_bar: bool,
     /// Whether the toolbar is shown (false by default when ?view=1 unless ?toolBar=1).
     pub show_toolbar: bool,
+    /// Whether a presentation shows its slide list left of the slide (`?slideList=0` hides it).
+    pub show_slide_list: bool,
     /// Whether the editor is currently streaming CSV rows in the background.
     pub(crate) is_csv_streaming: bool,
 }
@@ -878,6 +880,7 @@ impl SlideEditor {
             show_toolbar: crate::embed::show_tool_bar(),
             #[cfg(not(target_arch = "wasm32"))]
             show_toolbar: true,
+            show_slide_list: crate::embed::show_slide_list(),
             is_csv_streaming: false,
         }
     }
