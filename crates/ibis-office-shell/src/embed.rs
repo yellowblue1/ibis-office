@@ -23,19 +23,22 @@ static DOWNLOAD: AtomicBool = AtomicBool::new(false);
 static VIEW_ONLY: AtomicBool = AtomicBool::new(false);
 static SHOW_MENU_BAR: AtomicBool = AtomicBool::new(true);
 static SHOW_TOOL_BAR: AtomicBool = AtomicBool::new(true);
+static SHOW_SLIDE_LIST: AtomicBool = AtomicBool::new(true);
 
 /// Whether the page shows the close button and the download button (both off
-/// by default), whether it runs in read-only viewing mode (`?view=1`), and
+/// by default), whether it runs in read-only viewing mode (`?view=1`),
 /// whether the menu bar and toolbar are shown (`?menuBar=1`, `?toolBar=1`;
-/// both default to on, including when `view=1`; pass `?menuBar=0` / `?toolBar=0` to hide). Called by
-/// `www/main.ts` before `run`.
+/// both default to on, including when `view=1`; pass `?menuBar=0` / `?toolBar=0` to hide), and whether a
+/// presentation shows its slide list left of the slide (`?slideList=0` hides it, so that in a narrow pane the slide
+/// takes the whole width). Called by `www/main.ts` before `run`.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub fn set_embed_options(close: bool, download: bool, view: bool, menu_bar: bool, tool_bar: bool) {
+pub fn set_embed_options(close: bool, download: bool, view: bool, menu_bar: bool, tool_bar: bool, slide_list: bool) {
     CLOSE.store(close, Ordering::Relaxed);
     DOWNLOAD.store(download, Ordering::Relaxed);
     VIEW_ONLY.store(view, Ordering::Relaxed);
     SHOW_MENU_BAR.store(menu_bar, Ordering::Relaxed);
     SHOW_TOOL_BAR.store(tool_bar, Ordering::Relaxed);
+    SHOW_SLIDE_LIST.store(slide_list, Ordering::Relaxed);
 }
 
 static EMBEDDED: AtomicBool = AtomicBool::new(false);
@@ -51,16 +54,6 @@ pub fn set_embedded(embedded: bool) {
 
 pub fn is_embedded() -> bool {
     EMBEDDED.load(Ordering::Relaxed)
-}
-
-static SHOW_SLIDE_LIST: AtomicBool = AtomicBool::new(true);
-
-/// Whether a presentation shows its slide list (thumbnails and outline) left of the slide (`?slideList=0` or
-/// `ibisOfficeOptions.slideList` hides it): a page that lays the editor in a narrow pane gives the slide the whole
-/// width. Called by `www/main.ts` before `run`.
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub fn set_slide_list(shown: bool) {
-    SHOW_SLIDE_LIST.store(shown, Ordering::Relaxed);
 }
 
 pub fn show_slide_list() -> bool {
@@ -92,10 +85,11 @@ pub fn show_tool_bar() -> bool {
     SHOW_TOOL_BAR.load(Ordering::Relaxed)
 }
 
-/// Parse URL query parameters (`?view=1`, `?menuBar=0`, `?toolBar=0`, `?close=1`, `?download=1`)
-/// using the exact default rules of `www/main.ts` (`menuBar` and `toolBar` default to `true` even when `view=1`).
+/// Parse URL query parameters (`?view=1`, `?menuBar=0`, `?toolBar=0`, `?slideList=0`, `?close=1`, `?download=1`)
+/// using the exact default rules of `www/main.ts` (`menuBar`, `toolBar` and `slideList` default to `true` even when
+/// `view=1`), in `set_embed_options`' order.
 #[allow(dead_code)]
-pub fn resolve_embed_query_options(query: &str) -> (bool, bool, bool, bool, bool) {
+pub fn resolve_embed_query_options(query: &str) -> (bool, bool, bool, bool, bool, bool) {
     let q = query.strip_prefix('?').unwrap_or(query);
     let get = |name: &str| -> Option<bool> {
         for pair in q.split('&').filter(|s| !s.is_empty()) {
@@ -111,7 +105,8 @@ pub fn resolve_embed_query_options(query: &str) -> (bool, bool, bool, bool, bool
     let view = get("view").unwrap_or(false);
     let menu_bar = get("menuBar").or_else(|| get("menubar")).unwrap_or(true);
     let tool_bar = get("toolBar").or_else(|| get("toolbar")).unwrap_or(true);
-    (close, download, view, menu_bar, tool_bar)
+    let slide_list = get("slideList").or_else(|| get("slidelist")).unwrap_or(true);
+    (close, download, view, menu_bar, tool_bar, slide_list)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -161,25 +156,29 @@ mod tests {
         assert!(!is_view_only());
 
         // ?view=1 keeps menuBar=true and toolBar=true by default
-        let (close, download, view, menu_bar, tool_bar) = resolve_embed_query_options("?view=1");
+        let (close, download, view, menu_bar, tool_bar, slide_list) = resolve_embed_query_options("?view=1");
         assert!(!close);
         assert!(!download);
         assert!(view);
         assert!(menu_bar, "menuBar must default to true even when view=1");
         assert!(tool_bar, "toolBar must default to true even when view=1");
+        assert!(slide_list, "slideList must default to true even when view=1");
 
-        set_embed_options(close, download, view, menu_bar, tool_bar);
+        set_embed_options(close, download, view, menu_bar, tool_bar, slide_list);
         assert!(is_view_only());
         assert!(show_menu_bar());
         assert!(show_tool_bar());
+        assert!(show_slide_list());
 
-        // ?view=1&menuBar=0&toolBar=0 explicitly hides both
-        let (_, _, view2, menu_bar2, tool_bar2) = resolve_embed_query_options("?view=1&menuBar=0&toolBar=0");
+        // ?view=1&menuBar=0&toolBar=0&slideList=0 explicitly hides all three
+        let (_, _, view2, menu_bar2, tool_bar2, slide_list2) =
+            resolve_embed_query_options("?view=1&menuBar=0&toolBar=0&slideList=0");
         assert!(view2);
         assert!(!menu_bar2);
         assert!(!tool_bar2);
+        assert!(!slide_list2);
 
         // Reset defaults
-        set_embed_options(false, false, false, true, true);
+        set_embed_options(false, false, false, true, true, true);
     }
 }

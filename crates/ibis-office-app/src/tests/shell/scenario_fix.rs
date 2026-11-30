@@ -8943,23 +8943,28 @@ fn fix_embed_view_mode_and_bars() {
     // 1. Verify embed query option defaults: `?view=1` keeps `menuBar=true` and `toolBar=true` by default.
     assert_eq!(
         resolve_embed_query_options("?view=1"),
-        (false, false, true, true, true),
-        "?view=1 keeps menuBar=1 and toolBar=1 enabled by default"
+        (false, false, true, true, true, true),
+        "?view=1 keeps menuBar=1, toolBar=1 and slideList=1 enabled by default"
     );
     assert_eq!(
         resolve_embed_query_options("?view=1&menuBar=0&toolBar=0"),
-        (false, false, true, false, false),
+        (false, false, true, false, false, true),
         "?view=1&menuBar=0&toolBar=0 explicitly hides menuBar and toolBar"
     );
     assert_eq!(
+        resolve_embed_query_options("?view=1&slideList=0"),
+        (false, false, true, true, true, false),
+        "?view=1&slideList=0 hides only the slide list"
+    );
+    assert_eq!(
         resolve_embed_query_options("?view=1&close=1&download=1"),
-        (true, true, true, true, true),
+        (true, true, true, true, true, true),
         "?view=1&close=1&download=1 enables close/download while keeping menuBar and toolBar on"
     );
 
-    set_embed_options(false, false, true, true, true);
+    set_embed_options(false, false, true, true, true, true);
     assert!(is_view_only() && show_menu_bar() && show_tool_bar());
-    set_embed_options(false, false, false, true, true);
+    set_embed_options(false, false, false, true, true, true);
 
     // Also verify `www/main.ts` matches `?? true` for both `menuBar` and `toolBar`.
     let main_ts = std::fs::read_to_string(crate::shell::scenario::repo_root().join("www/main.ts"))
@@ -8972,11 +8977,15 @@ fn fix_embed_view_mode_and_bars() {
         main_ts.contains("toolBar: js.toolBar ?? flag(params, 'toolBar') ?? flag(params, 'toolbar') ?? true"),
         "www/main.ts must default toolBar to true even when view=1"
     );
+    assert!(
+        main_ts.contains("slideList: js.slideList ?? flag(params, 'slideList') ?? flag(params, 'slidelist') ?? true"),
+        "www/main.ts must default slideList to true even when view=1"
+    );
 
     let mut s = Scenario::open("test/editing/docx-report.docx");
     // 2. Simulate launching with `?view=1` (read_only = true, default show_menu_bar = true, show_toolbar = true).
     s.update(|e, _, cx| {
-        let (_, _, view, menu_bar, tool_bar) = resolve_embed_query_options("?view=1");
+        let (_, _, view, menu_bar, tool_bar, _) = resolve_embed_query_options("?view=1");
         e.read_only = view;
         e.show_menu_bar = menu_bar;
         e.show_toolbar = tool_bar;
@@ -8991,7 +9000,7 @@ fn fix_embed_view_mode_and_bars() {
 
     // 3. Simulate `?view=1&menuBar=0&toolBar=0` (both hidden).
     s.update(|e, _, cx| {
-        let (_, _, view, menu_bar, tool_bar) = resolve_embed_query_options("?view=1&menuBar=0&toolBar=0");
+        let (_, _, view, menu_bar, tool_bar, _) = resolve_embed_query_options("?view=1&menuBar=0&toolBar=0");
         e.read_only = view;
         e.show_menu_bar = menu_bar;
         e.show_toolbar = tool_bar;

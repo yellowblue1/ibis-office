@@ -32,6 +32,7 @@ From JavaScript, in a script that runs **before** `main.js`:
     view: true,
     menuBar: false,
     toolBar: false,
+    slideList: false,
     close: true,
     download: true,
     targetOrigin: 'https://app.example.com', // iframe only

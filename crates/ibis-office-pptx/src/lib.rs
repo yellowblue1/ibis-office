@@ -745,13 +745,15 @@ impl FormatEditor for Presentation {
 
     /// The slide list beside the slide, or the slide sorter grid view.
     fn render_body(editor: &mut SlideEditor, window: &mut Window, cx: &mut Context<SlideEditor>) -> AnyElement {
+        let slide_list = editor.show_slide_list;
         // The pictures of the master view's list of pages.
-        editor.fill_master_thumbs(cx);
+        if slide_list {
+            editor.fill_master_thumbs(cx);
+        }
         let popup = editor.shape_edit.popup.as_ref().map(|p| {
             deferred(anchored().position(p.position).snap_to_window_with_margin(px(8.)).child(p.menu.clone())).with_priority(2)
         });
         let infobar = editor.render_infobar(cx);
-        let slide_list = editor.show_slide_list;
         let content = if editor.is_grid_view() {
             div()
                 .size_full()

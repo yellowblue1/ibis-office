@@ -980,8 +980,9 @@ impl SlideEditor {
             .filter(|(_, ext)| ibis_pptx::Kind::has_macros(ext))
             .map(|_| crate::i18n::text("_shell.macros-in-this-file-will-not-run-they-are-preser"));
         // A presentation opens with the keys on the slide list (Home, End,
-        // the arrows move between slides without a click first).
-        if self.pages_are_slides() {
+        // the arrows move between slides without a click first); without the
+        // list, the slide takes them (its arrows move between slides too).
+        if self.pages_are_slides() && self.show_slide_list {
             self.list_focus.focus(window, cx);
         } else {
             self.focus_handle.focus(window, cx);

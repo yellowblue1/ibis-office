@@ -32,6 +32,7 @@ JavaScript から渡す場合は、`main.js` より**前**に実行されるス�
     view: true,
     menuBar: false,
     toolBar: false,
+    slideList: false,
     close: true,
     download: true,
     targetOrigin: 'https://app.example.com', // iframe のときだけ

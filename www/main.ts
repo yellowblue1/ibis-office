@@ -2,7 +2,7 @@
 // Copyright (c) ibis inc.
 // Additional terms under AGPL-3.0 section 7(b): see NOTICE.
 // Boots the wasm editor. `pkg/` is produced by scripts/build-web.sh.
-import init, { agent_apply, agent_inspect, agent_place, agent_place_opened, agent_save, agent_show, agent_state, run, set_embed_options, set_embedded, set_slide_list } from './pkg/ibis_office_app.js';
+import init, { agent_apply, agent_inspect, agent_place, agent_place_opened, agent_save, agent_show, agent_state, run, set_embed_options, set_embedded } from './pkg/ibis_office_app.js';
 
 /** A file chosen by the user or loaded at startup. */
 interface PickedFile {
@@ -86,7 +86,7 @@ function embedOptions(): Required<Omit<EmbedOptions, 'eventTarget'>> & Pick<Embe
     view,
     menuBar: js.menuBar ?? flag(params, 'menuBar') ?? flag(params, 'menubar') ?? true,
     toolBar: js.toolBar ?? flag(params, 'toolBar') ?? flag(params, 'toolbar') ?? true,
-    slideList: js.slideList ?? flag(params, 'slideList') ?? true,
+    slideList: js.slideList ?? flag(params, 'slideList') ?? flag(params, 'slidelist') ?? true,
     embedded: js.embedded ?? flag(params, 'embedded') ?? window.parent !== window,
     targetOrigin: js.targetOrigin ?? params.get('origin') ?? '',
     eventTarget: js.eventTarget,
@@ -591,9 +591,8 @@ try {
   // the icon loader fetches with reqwest, which rejects relative URLs.
   const base = new URL('.', location.href).href.replace(/\/$/, '');
   const embed = embedOptions();
-  set_embed_options(embed.close, embed.download, embed.view, embed.menuBar, embed.toolBar);
+  set_embed_options(embed.close, embed.download, embed.view, embed.menuBar, embed.toolBar, embed.slideList);
   set_embedded(embed.embedded);
-  set_slide_list(embed.slideList);
   await run(base, file?.name, file?.bytes);
   status?.remove();
   listenToAgent();
