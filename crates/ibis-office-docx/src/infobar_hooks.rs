@@ -32,8 +32,9 @@ impl SlideEditor {
             // `?view=1` / `--read-only` is the viewer's own choice, not the file's setting, so no
             // "switch to editing" bar (#72). The rule is here for every screen.
             Some(InfoBarKind::Viewing)
-        } else if self.is_docx_compatibility_mode() && !self.read_only {
-            // Same as the viewing bar: `?view=1` is an embedded read-only view, so no "convert" bar (#139).
+        } else if self.is_docx_compatibility_mode() && !self.read_only && self.show_menu_bar {
+            // Same as the viewing bar: `?view=1` is an embedded read-only view, so no "convert" bar (#139);
+            // nor under `?menuBar=0`, where the page that embeds the editor has the chrome.
             Some(InfoBarKind::Compatibility)
         } else {
             None

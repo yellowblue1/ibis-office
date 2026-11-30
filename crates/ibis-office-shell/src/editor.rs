@@ -3572,7 +3572,9 @@ impl SlideEditor {
         let focus = with_format!(self, chrome_hidden(self));
         let show_menu_bar = self.show_menu_bar;
         let show_toolbar = self.show_toolbar;
-        let show_title_row = !self.is_read_only() || show_menu_bar || {
+        // Without the menu bar the page that embeds the editor has the chrome (`?menuBar=0`): an editable document
+        // shows its pages from the same top as a read-only one beside it.
+        let show_title_row = show_menu_bar || {
             #[cfg(target_arch = "wasm32")]
             {
                 crate::embed::show_close() || crate::embed::show_download()
