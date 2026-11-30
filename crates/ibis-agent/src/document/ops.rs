@@ -155,7 +155,7 @@ fn editable(doc: &FlowDocument) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the document's body has a tracked change in it.
+/// Whether the document's text (its body, headers and footers) has a tracked change in it.
 pub(super) fn has_revisions(doc: &FlowDocument) -> bool {
     fn any(blocks: &[Block]) -> bool {
         blocks.iter().any(|b| match b {
@@ -163,7 +163,7 @@ pub(super) fn has_revisions(doc: &FlowDocument) -> bool {
             Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| any(&c.blocks)),
         })
     }
-    any(&doc.body)
+    text_lists(doc).into_iter().any(any)
 }
 
 /// A paragraph style the summary offers: the document's, and Word's usual ones it does not have yet, defined when given.
@@ -465,7 +465,7 @@ impl Planner<'_> {
                 Ok(Created::default())
             }
             Op::InsertTableRow { table, at } => {
-                let table = self.table(table)?;
+                let table = self.body_table(table)?;
                 let rows = self.table_rows(table);
                 let at = at.unwrap_or(rows);
                 let edit = match at {
@@ -475,7 +475,7 @@ impl Planner<'_> {
                 };
                 // The row 行の挿入 makes, made on a copy, then given ids of its own: the copy numbers it past the ids the
                 // document has now, which can be ids it had before.
-                let index = self.doc().body.iter().position(|b| block_id(b) == table).ok_or("the table is not in the document's body")?;
+                let index = self.doc().body.iter().position(|b| block_id(b) == table).expect("a table of the body");
                 let mut kept = HashSet::new();
                 ids_in(&self.doc().body[index], &mut kept);
                 let mut built = self.doc().clone();
@@ -486,7 +486,7 @@ impl Planner<'_> {
                 Ok(Created::default())
             }
             Op::DeleteTableRow { table, at } => {
-                let table = self.table(table)?;
+                let table = self.body_table(table)?;
                 let rows = self.table_rows(table);
                 if *at >= rows {
                     return Err(format!("no row {at} ({rows} rows)"));
@@ -617,6 +617,14 @@ impl Planner<'_> {
         }
     }
 
+    /// A table of the body, whose rows are added and removed.
+    fn body_table(&self, r: &Ref) -> Result<u32, String> {
+        match &self.doc().body[self.block(r)?] {
+            Block::Table(t) => Ok(t.id),
+            Block::Paragraph(p) => Err(format!("{} is a paragraph, not a table", p.id)),
+        }
+    }
+
     /// The paragraphs `refs` name, a table's being all those of its cells.
     fn paragraphs(&self, refs: &[Ref]) -> Result<Vec<u32>, String> {
         let mut ids = Vec::new();
@@ -641,9 +649,6 @@ impl Planner<'_> {
 
     fn cell(&self, table: u32, row: usize, column: usize) -> Result<&[Block], String> {
         flow_command::blocks(self.doc(), Container::Cell { table, row, cell: column }).ok_or_else(|| match self.table_of(table) {
-            Some(t) if row < t.rows.len() && column < t.rows[row].cells.len() => {
-                format!("the cells of table {table} are not edited where it is (a header's or footer's other than a section's usual ones)")
-            }
             Some(t) if row < t.rows.len() => format!("no cell [{row}, {column}] (row {row} has {} cells)", t.rows[row].cells.len()),
             Some(t) => format!("no cell [{row}, {column}] (the table has {} rows)", t.rows.len()),
             None => format!("no table {table}"),

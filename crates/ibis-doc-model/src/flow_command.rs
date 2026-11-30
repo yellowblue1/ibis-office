@@ -5001,23 +5001,6 @@ impl FlowParagraph {
 
 /// The blocks of a list.
 pub fn blocks_mut(doc: &mut FlowDocument, container: Container) -> Option<&mut Vec<Block>> {
-    fn find(blocks: &mut [Block], table: u32, row: usize, cell: usize) -> Option<&mut Vec<Block>> {
-        for b in blocks {
-            if let Block::Table(t) = b {
-                if t.id == table {
-                    return t.rows.get_mut(row)?.cells.get_mut(cell).map(|c| &mut c.blocks);
-                }
-                for r in &mut t.rows {
-                    for c in &mut r.cells {
-                        if let Some(found) = find(&mut c.blocks, table, row, cell) {
-                            return Some(found);
-                        }
-                    }
-                }
-            }
-        }
-        None
-    }
     match container {
         Container::Body => Some(&mut doc.body),
         Container::Header => Some(&mut doc.header),
@@ -5037,39 +5020,17 @@ pub fn blocks_mut(doc: &mut FlowDocument, container: Container) -> Option<&mut V
         Container::Note { endnote, id } => (if endnote { &mut doc.endnotes } else { &mut doc.footnotes }).iter_mut().find(|n| n.id == id).map(|n| &mut n.blocks),
         Container::Comment(id) => doc.comments.iter_mut().find(|c| c.id == id).map(|c| &mut c.blocks),
         Container::Cell { table, row, cell } => {
-            if blocks(doc, Container::Cell { table, row, cell }).is_none() {
-                return None;
+            let (list, index) = locate(doc, table)?;
+            match blocks_mut(doc, list)?.get_mut(index)? {
+                Block::Table(t) => t.rows.get_mut(row)?.cells.get_mut(cell).map(|c| &mut c.blocks),
+                Block::Paragraph(_) => None,
             }
-            let FlowDocument { body, header, footer, .. } = doc;
-            for list in [body, header, footer] {
-                if let Some(found) = find(list, table, row, cell) {
-                    return Some(found);
-                }
-            }
-            None
         }
     }
 }
 
 /// The blocks of a list, to read.
 pub fn blocks(doc: &FlowDocument, container: Container) -> Option<&[Block]> {
-    fn find(blocks: &[Block], table: u32, row: usize, cell: usize) -> Option<&[Block]> {
-        for b in blocks {
-            if let Block::Table(t) = b {
-                if t.id == table {
-                    return t.rows.get(row)?.cells.get(cell).map(|c| c.blocks.as_slice());
-                }
-                for r in &t.rows {
-                    for c in &r.cells {
-                        if let Some(found) = find(&c.blocks, table, row, cell) {
-                            return Some(found);
-                        }
-                    }
-                }
-            }
-        }
-        None
-    }
     match container {
         Container::Body => Some(&doc.body),
         Container::Header => Some(&doc.header),
@@ -5089,7 +5050,11 @@ pub fn blocks(doc: &FlowDocument, container: Container) -> Option<&[Block]> {
         Container::Note { endnote, id } => (if endnote { &doc.endnotes } else { &doc.footnotes }).iter().find(|n| n.id == id).map(|n| n.blocks.as_slice()),
         Container::Comment(id) => doc.comments.iter().find(|c| c.id == id).map(|c| c.blocks.as_slice()),
         Container::Cell { table, row, cell } => {
-            find(&doc.body, table, row, cell).or_else(|| find(&doc.header, table, row, cell)).or_else(|| find(&doc.footer, table, row, cell))
+            let (list, index) = locate(doc, table)?;
+            match blocks(doc, list)?.get(index)? {
+                Block::Table(t) => t.rows.get(row)?.cells.get(cell).map(|c| c.blocks.as_slice()),
+                Block::Paragraph(_) => None,
+            }
         }
     }
 }

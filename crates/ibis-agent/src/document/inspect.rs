@@ -80,15 +80,22 @@ pub fn inspect(model: &Presentation, name: &str, dirty: bool) -> Inspection {
     }
 }
 
-/// Each section's own headers and footers (not those it takes from the section before), the last section's being the
-/// document's.
+/// Each section's own headers and footers that its pages show (not those it takes from the section before), the last
+/// section's being the document's.
 fn headers_footers(doc: &FlowDocument) -> Vec<PartInfo> {
     let earlier: Vec<_> = doc.body.iter().filter_map(|b| if let Block::Paragraph(p) = b { p.section.as_deref() } else { None }).collect();
     let sections = earlier.len() + 1;
     let numbered = |n: usize| (sections > 1).then_some(n);
     let mut out = Vec::new();
+    // A first page's header shows only in a section that has one (異なる先頭ページ), the even pages' only in a document
+    // that has them (奇数/偶数ページ別指定).
+    let shown = |kind: PartKind, title_page: bool| match kind {
+        PartKind::HeaderFirst | PartKind::FooterFirst => title_page,
+        PartKind::HeaderEven | PartKind::FooterEven => doc.even_and_odd,
+        PartKind::Header | PartKind::Footer => true,
+    };
     for (n, setup) in earlier.iter().enumerate() {
-        for kind in PartKind::ALL {
+        for kind in PartKind::ALL.into_iter().filter(|&k| shown(k, setup.title_page)) {
             if let Some(blocks) = &setup.parts[kind.index()] {
                 out.extend(part_info(doc, kind, numbered(n + 1), blocks));
             }
@@ -102,7 +109,9 @@ fn headers_footers(doc: &FlowDocument) -> Vec<PartInfo> {
         (PartKind::HeaderEven, &doc.header_even),
         (PartKind::FooterEven, &doc.footer_even),
     ] {
-        out.extend(part_info(doc, kind, numbered(sections), blocks));
+        if shown(kind, doc.title_page) {
+            out.extend(part_info(doc, kind, numbered(sections), blocks));
+        }
     }
     out
 }
@@ -160,9 +169,10 @@ fn block_info(doc: &FlowDocument, block: &Block) -> BlockInfo {
     }
 }
 
-/// The marks of `paragraphs` (a cell's are all of its own) against the first words of the first of them.
+/// The marks of `paragraphs` (a cell's are all of its own) against their first character, a tab or a picture too, whose
+/// format `set_text` and `set_cell` give the new text.
 fn paragraph_marks(paragraphs: &[&FlowParagraph], cell: Option<[usize; 2]>) -> Vec<Mark> {
-    let base = paragraphs.iter().flat_map(|p| kept(p)).find(|r| matches!(&r.kind, FlowRunKind::Text(t) if !t.is_empty())).map(|r| r.style.clone());
+    let base = paragraphs.iter().flat_map(|p| kept(p)).find(|r| !matches!(&r.kind, FlowRunKind::Text(t) if t.is_empty())).map(|r| r.style.clone());
     let Some(base) = base else { return Vec::new() };
     let pieces = paragraphs.iter().flat_map(|p| {
         let words = kept(p).map(|r| match &r.kind {
@@ -187,7 +197,8 @@ fn differences(base: &FlowRunStyle, run: &FlowRunStyle) -> TextFormat {
         underline: (run.underline != base.underline).then_some(run.underline),
         size: (run.size != base.size).then_some(f64::from(run.size) / 100.0),
         color: (run.color != base.color).then(|| hex(run.color)),
-        font: if run.font != base.font { run.font.clone() } else { None },
+        // format_text's `font` sets a Japanese typeface for both scripts and a Latin one for Latin text.
+        font: if run.east_asian_font != base.east_asian_font { run.east_asian_font.clone() } else { run.font.clone().filter(|_| run.font != base.font) },
     }
 }
 

@@ -223,8 +223,8 @@ fn replace_text_in_paragraphs_and_cells() {
     assert!(err.message.contains("not in the text"), "{err}");
 }
 
-/// A document whose body reads 本文, whose header reads 社内資料, whose footer is a one-cell table reading 取扱注意, and
-/// whose first page's header reads 表紙: made in the body by the operations, then moved where they belong.
+/// A document whose body reads 本文, whose header reads 社内資料, and whose first page has its own header reading 表紙
+/// and its own footer, a one-cell table reading 取扱注意: made in the body by the operations, then moved where they belong.
 fn with_headers() -> Session {
     use ibis_doc_model::flow::Block;
     let mut session = blank();
@@ -251,7 +251,7 @@ fn with_headers() -> Session {
     doc.title_page = true;
     doc.linked = [false; 6];
     after_table.id = unused;
-    doc.footer = vec![table, Block::Paragraph(after_table)];
+    doc.footer_first = vec![table, Block::Paragraph(after_table)];
     model.flow = Some(std::sync::Arc::new(doc));
     session.document = ibis_doc_model::Document::new(model);
     session
@@ -273,14 +273,14 @@ fn headers_and_footers_are_read_and_changed_in_place() {
     let mut session = with_headers();
     assert_eq!(
         parts(&session),
-        [("header", vec!["社内資料".to_string()]), ("footer", vec!["取扱注意".into(), "".into()]), ("first_page_header", vec!["表紙".into()])]
+        [("header", vec!["社内資料".to_string()]), ("first_page_header", vec!["表紙".into()]), ("first_page_footer", vec!["取扱注意".into(), "".into()])]
     );
     let doc = read(&session);
     assert!(doc.headers_footers.iter().all(|p| p.section.is_none()), "one section: no number");
     let json = serde_json::to_string(&session.inspect()).unwrap();
     assert!(json.contains(r#""headers_footers":[{"part":"header","blocks":[{"id":"#), "{json}");
     assert!(!serde_json::to_string(&blank().inspect()).unwrap().contains("headers_footers"));
-    let (header, table, cover) = (doc.headers_footers[0].blocks[0].id, doc.headers_footers[1].blocks[0].id, doc.headers_footers[2].blocks[0].id);
+    let (header, cover, table) = (doc.headers_footers[0].blocks[0].id, doc.headers_footers[1].blocks[0].id, doc.headers_footers[2].blocks[0].id);
     apply(
         &mut session,
         &format!(
@@ -292,17 +292,42 @@ fn headers_and_footers_are_read_and_changed_in_place() {
     )
     .unwrap();
     for s in [&session, &reopened(&session)] {
-        assert_eq!(parts(s), [("header", vec!["Internal use".to_string()]), ("footer", vec!["Confidential".into(), "".into()]), ("first_page_header", vec!["Cover".into()])]);
+        assert_eq!(parts(s), [("header", vec!["Internal use".to_string()]), ("first_page_header", vec!["Cover".into()]), ("first_page_footer", vec!["Confidential".into(), "".into()])]);
         let ibis_doc_model::flow::Block::Paragraph(p) = &flow(s).header[0] else { panic!() };
         assert_eq!(p.runs.iter().map(|r| r.format.bold == Some(true)).collect::<Vec<_>>(), [true, false]);
         assert_eq!(texts(s), ["本文"], "the body is as it was");
     }
 
-    let applied = apply(&mut session, r#"{"op": "replace_text", "find": "Cover", "replace": "Title"}"#).unwrap();
-    assert_eq!(applied.replaced, 1);
-    assert_eq!(parts(&session)[2].1, ["Title"]);
-    let err = apply(&mut session, &format!(r#"{{"op": "insert_paragraphs", "after": {header}, "text": ["x"]}}"#)).unwrap_err();
-    assert!(err.message.contains("header or footer"), "{err}");
+    let applied = apply(&mut session, r#"[{"op": "replace_text", "find": "Cover", "replace": "Title"}, {"op": "replace_text", "find": "Confidential", "replace": "Internal"}]"#).unwrap();
+    assert_eq!(applied.replaced, 2);
+    assert_eq!((parts(&session)[1].1.clone(), parts(&session)[2].1.clone()), (vec!["Title".to_string()], vec!["Internal".to_string(), "".into()]));
+    for json in [format!(r#"{{"op": "insert_paragraphs", "after": {header}, "text": ["x"]}}"#), format!(r#"{{"op": "delete_table_row", "table": {table}, "at": 0}}"#)] {
+        let err = apply(&mut session, &json).unwrap_err();
+        assert!(err.message.contains("header or footer"), "{json}: {err}");
+    }
+
+    // Without 異なる先頭ページ the first page's header and footer are not shown, and not listed.
+    let mut model = session.model().clone();
+    let mut doc = (*model.flow.take().unwrap()).clone();
+    doc.title_page = false;
+    model.flow = Some(std::sync::Arc::new(doc));
+    session.document = ibis_doc_model::Document::new(model);
+    assert_eq!(parts(&session), [("header", vec!["Internal use".to_string()])]);
+}
+
+/// A tracked change in a header is the person's to accept or reject, as one in the body is.
+#[test]
+fn a_tracked_change_in_a_header_stops_edits() {
+    let mut session = with_headers();
+    let mut model = session.model().clone();
+    let mut doc = (*model.flow.take().unwrap()).clone();
+    let Some(ibis_doc_model::flow::Block::Paragraph(p)) = doc.header.first_mut() else { unreachable!() };
+    p.runs[0].revision = Some(ibis_doc_model::flow::Revision { kind: ibis_doc_model::flow::RevisionKind::Delete, author: "someone".into(), date: String::new() });
+    model.flow = Some(std::sync::Arc::new(doc));
+    session.document = ibis_doc_model::Document::new(model);
+    assert!(read(&session).revisions);
+    let err = apply(&mut session, r#"{"op": "replace_text", "find": "本文", "replace": "x"}"#).unwrap_err();
+    assert!(err.message.contains("tracked changes"), "{err}");
 }
 
 /// Words formatted unlike the first words of their paragraph or cell are marked with what differs, as format_text takes

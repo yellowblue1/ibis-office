@@ -162,14 +162,12 @@ fn text_marks(body: &TextBody, cell: Option<[usize; 2]>) -> Vec<Mark> {
         .collect()
 }
 
-/// How `run` differs from `base` in what `format_text` sets. A size, colour or typeface `run` does not give is its
-/// shape's, not a difference.
+/// How `run` differs from `base` in what `format_text` sets. What `run` does not give itself is its shape's or layout's,
+/// which a mark cannot name.
 fn differences(base: &RunStyle, run: &RunStyle) -> TextFormat {
-    let bold = |s: &RunStyle| s.bold.unwrap_or(false);
-    let italic = |s: &RunStyle| s.italic.unwrap_or(false);
     TextFormat {
-        bold: (bold(run) != bold(base)).then_some(bold(run)),
-        italic: (italic(run) != italic(base)).then_some(italic(run)),
+        bold: run.bold.filter(|_| run.bold != base.bold),
+        italic: run.italic.filter(|_| run.italic != base.italic),
         underline: (run.underline != base.underline).then_some(run.underline),
         size: run.font_size.filter(|_| run.font_size != base.font_size).map(|s| f64::from(s) / 100.0),
         color: run.color.filter(|_| run.color != base.color).map(hex),

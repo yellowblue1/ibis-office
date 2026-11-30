@@ -91,6 +91,11 @@ pub(crate) fn marks(pieces: impl IntoIterator<Item = Option<(String, TextFormat)
     for piece in pieces {
         match piece {
             Some((text, _)) if text.is_empty() => {}
+            // A space underlined between two words is no mark of its own: `match` on it would format every space.
+            Some((text, format)) if text.trim().is_empty() && out.last().is_some_and(|last| open && last.format == format) => {
+                out.last_mut().expect("checked").text.push_str(&text);
+            }
+            Some((text, _)) if text.trim().is_empty() => open = false,
             Some((text, format)) if format != TextFormat::default() => {
                 match out.last_mut() {
                     Some(last) if open && last.format == format => last.text.push_str(&text),
@@ -100,6 +105,9 @@ pub(crate) fn marks(pieces: impl IntoIterator<Item = Option<(String, TextFormat)
             }
             _ => open = false,
         }
+    }
+    for mark in &mut out {
+        mark.text.truncate(mark.text.trim_end().len());
     }
     out
 }
