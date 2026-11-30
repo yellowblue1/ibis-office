@@ -10,7 +10,10 @@ use ibis_doc_model::geometry::EMU_PER_POINT;
 use ibis_doc_model::model::{Presentation, Shape, ShapeKind, Slide};
 use serde::Serialize;
 
+use ibis_doc_model::text::{RunStyle, TextBody};
+
 use super::text::read_paragraphs;
+use crate::shared::{Mark, TextFormat, hex, marks};
 
 #[derive(Debug, Serialize)]
 pub struct Inspection {
@@ -74,6 +77,9 @@ pub struct ShapeInfo {
     /// A table's cells' paragraphs, by row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cells: Option<Vec<Vec<Vec<String>>>>,
+    /// Words formatted unlike the first words of their paragraph (of the text, or of a table's cell).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
 }
 
 pub fn inspect(presentation: &Presentation, name: &str, dirty: bool) -> Inspection {
@@ -113,6 +119,14 @@ fn shape_info(slide: &Slide, shape: &Shape) -> ShapeInfo {
         ShapeKind::Table(table) => Some(table.rows.iter().map(|row| row.cells.iter().map(|c| read_paragraphs(&c.text)).collect()).collect()),
         _ => None,
     };
+    let mut marks = body.map(|b| text_marks(b, None)).unwrap_or_default();
+    if let ShapeKind::Table(table) = &shape.kind {
+        for (r, row) in table.rows.iter().enumerate() {
+            for (c, cell) in row.cells.iter().enumerate() {
+                marks.extend(text_marks(&cell.text, Some([r, c])));
+            }
+        }
+    }
     ShapeInfo {
         id: shape.id.0,
         kind,
@@ -131,6 +145,35 @@ fn shape_info(slide: &Slide, shape: &Shape) -> ShapeInfo {
             Some(size as f64 / 100.0)
         }),
         cells,
+        marks,
+    }
+}
+
+/// The marks of each paragraph of `body` against its own first words, which `set_text` and `set_cell` keep.
+fn text_marks(body: &TextBody, cell: Option<[usize; 2]>) -> Vec<Mark> {
+    body.paragraphs
+        .iter()
+        .flat_map(|p| {
+            let base = p.runs.iter().find(|r| r.style.field.is_none() && !r.text.is_empty()).map(|r| &r.style);
+            let Some(base) = base else { return Vec::new() };
+            let pieces = p.runs.iter().map(|r| (r.style.field.is_none()).then(|| (r.text.clone(), differences(base, &r.style))));
+            marks(pieces, cell)
+        })
+        .collect()
+}
+
+/// How `run` differs from `base` in what `format_text` sets. A size, colour or typeface `run` does not give is its
+/// shape's, not a difference.
+fn differences(base: &RunStyle, run: &RunStyle) -> TextFormat {
+    let bold = |s: &RunStyle| s.bold.unwrap_or(false);
+    let italic = |s: &RunStyle| s.italic.unwrap_or(false);
+    TextFormat {
+        bold: (bold(run) != bold(base)).then_some(bold(run)),
+        italic: (italic(run) != italic(base)).then_some(italic(run)),
+        underline: (run.underline != base.underline).then_some(run.underline),
+        size: run.font_size.filter(|_| run.font_size != base.font_size).map(|s| f64::from(s) / 100.0),
+        color: run.color.filter(|_| run.color != base.color).map(hex),
+        font: run.font.clone().filter(|_| run.font != base.font),
     }
 }
 

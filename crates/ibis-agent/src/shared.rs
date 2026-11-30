@@ -4,7 +4,7 @@
 //! What the operations of more than one kind of file take alike: text as its paragraphs, a character and a paragraph
 //! format, and colours.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Text as its paragraphs, in order: the same shape [`crate::inspect`] gives it in. A paragraph holds no line break, so
 /// where one paragraph ends is never a character the agent has to write.
@@ -52,16 +52,60 @@ pub(crate) fn has_line_break(text: &str) -> bool {
 }
 
 /// A character format: what is given is set, the rest is left as it is.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextFormat {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub italic: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
     /// In points.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+}
+
+/// Words formatted unlike the first words of their paragraph, whose format `set_text` (`set_cell` in a cell) gives the
+/// whole of a new text: the agent gives it back to the words that replace them with `format_text` and its `match`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Mark {
+    /// The cell [row, column] of a table they are in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<[usize; 2]>,
+    pub text: String,
+    /// What differs, as `format_text` takes it.
+    pub format: TextFormat,
+}
+
+/// The marks of a paragraph's pieces in order: each its text and how its format differs from the paragraph's first
+/// words (`None` for what is not text, a picture or a field, which ends a mark). Pieces in a row that differ alike are
+/// one mark.
+pub(crate) fn marks(pieces: impl IntoIterator<Item = Option<(String, TextFormat)>>, cell: Option<[usize; 2]>) -> Vec<Mark> {
+    let mut out: Vec<Mark> = Vec::new();
+    let mut open = false;
+    for piece in pieces {
+        match piece {
+            Some((text, _)) if text.is_empty() => {}
+            Some((text, format)) if format != TextFormat::default() => {
+                match out.last_mut() {
+                    Some(last) if open && last.format == format => last.text.push_str(&text),
+                    _ => out.push(Mark { cell, text, format }),
+                }
+                open = true;
+            }
+            _ => open = false,
+        }
+    }
+    out
+}
+
+pub(crate) fn hex(color: ibis_doc_model::drawing::Rgb) -> String {
+    format!("#{:06X}", color.0)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]

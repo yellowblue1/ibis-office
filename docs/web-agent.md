@@ -35,7 +35,12 @@ document opened (see [Two editors side by side](#two-editors-side-by-side)), lef
 `inspect` gives the slide size and the layouts' names, and the slides in order, each with its `id`, `number`, `layout` and its
 shapes: `id`, `kind` (`text_box`, `shape`, `picture`, `line`, `table`, `chart`, `other`), `placeholder` (`ctrTitle`, `title`,
 `body`, `subTitle`…), place and size in points (`x`, `y`, `w`, `h`), `text`, `font_size`, a table's `cells` (each cell's
-text, by row) and the slide's `notes`. `dirty` says whether there are changes not saved.
+text, by row), `marks` and the slide's `notes`. `dirty` says whether there are changes not saved.
+
+`marks` lists the words formatted unlike the first words of their paragraph: `{ cell?, text, format }`, with `cell` `[row,
+column]` for a table's, and `format` what differs, in `format_text`'s fields (`{"text": "金曜", "format": {"bold": true}}`).
+`set_text` and `set_cell` give a paragraph's new text the format of its first words, so these are what to give the new words
+again with `format_text` and its `match`.
 
 Text is its paragraphs: a list of strings, read and given the same way (`["Title", "", "Date"]` is three paragraphs, the
 second empty). A paragraph holds no line break; one is refused.
@@ -76,8 +81,10 @@ name of one an earlier operation of the list made; a shape also as `{ "placehold
 `inspect` gives `styles`, the paragraph styles by name (`Normal`, `Title`, `Subtitle`, `Heading 1` to `Heading 3`, then the
 document's others), and the body's `blocks` in order: a paragraph `{ id, type: "paragraph", text, style?, list?, level? }`
 (`style` when it is not `Normal`; `list` `bullet` or `numbered` and its `level`, 0 to 8, for a list item), a table `{ id,
-type: "table", cells }` (each cell's paragraphs, by row). `header` and `footer` are the last section's header's and
-footer's paragraphs, read only. `dirty` says whether there are changes not saved. `revisions: true` says the document has
+type: "table", cells }` (each cell's paragraphs, by row), each with its `marks` as a presentation's shapes have them.
+`headers_footers` lists the headers and footers with text: `{ part, section?, blocks }`, `part` one of `header`, `footer`,
+`first_page_header`, `first_page_footer`, `even_page_header`, `even_page_footer`, `section` (from 1) when the document has
+more than one, and `blocks` as the body's. `dirty` says whether there are changes not saved. `revisions: true` says the document has
 tracked changes (変更履歴) not yet accepted or rejected: its text reads as accepting them would leave it (deleted text left
 out), and it is not edited until the person accepts or rejects them.
 
@@ -92,8 +99,11 @@ numbered again (the same bytes give the same ids).
 ### Operations
 
 Operations are applied as a presentation's are: a list whole or not at all, a refusal with the operation's `index` and why.
-Sizes are in points, colours `#RRGGBB`. A paragraph or a table of the body is named by its id, or by the `as` name of one an
-earlier operation of the list made. A document that records changes (変更履歴の記録), has tracked changes, is protected
+Sizes are in points, colours `#RRGGBB`. A paragraph or a table is named by its id, or by the `as` name of one an earlier
+operation of the list made. The operations that change a paragraph or a table where it is (`set_text`, `replace_text`,
+`format_text`, `format_paragraphs`, `set_style`, `set_cell`) take those of the headers and footers as the body's; the others
+add, move or remove the body's blocks. A table's cells in a header or footer other than a section's usual one (a first
+page's, an even page's) are not edited. A document that records changes (変更履歴の記録), has tracked changes, is protected
 against editing or is marked as final is not edited; one whose formatting is protected (書式の制限) is not formatted. An edit
 does what the Word editor's does besides: a comment or a note whose marked text it deletes goes with it, and a style that
 updates itself (スタイルを自動的に更新する) takes the format given to its paragraph.
@@ -103,7 +113,7 @@ updates itself (スタイルを自動的に更新する) takes the format given 
 | `insert_paragraphs` | `text` (paragraphs), `after?` or `before?` (a block; neither: at the end), `style?` (by name; `Normal`), `as?` (names the first); `created` lists all their ids |
 | `set_text` | `paragraph`, `text` (one paragraph's: it takes the format of its first character; a paragraph with a picture, a field or a comment's mark is changed with `replace_text`) |
 | `delete` | `blocks` (paragraphs and tables; the document keeps a paragraph at its end) |
-| `replace_text` | `find`, `replace`, `paragraph?` (a paragraph or a table; else the body and its tables' cells; says how many it `replaced`) |
+| `replace_text` | `find`, `replace`, `paragraph?` (a paragraph or a table; else the body, the headers and the footers, and their tables' cells; says how many it `replaced`) |
 | `format_text` | `paragraph`, or `table` and `cell` `[row, column]`; `format` `{bold?, italic?, underline?, size?, color?, font?}`, `match?` |
 | `format_paragraphs` | `paragraphs` (a table: its cells'), `format` `{align? (left, center, right, justify), list? (none, bullet, numbered), level?, space_before?, space_after?}` |
 | `set_style` | `paragraphs` (a table: its cells'), `style` (a name of `styles`; Word's usual ones the file lacks are defined as Word's default style set has them) |

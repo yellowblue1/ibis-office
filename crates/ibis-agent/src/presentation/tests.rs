@@ -352,6 +352,41 @@ fn set_text_keeps_the_format_of_what_it_replaces() {
     assert_eq!(session.inspect().into_presentation().slides[0].shapes.iter().find(|s| s.text == Some(paragraphs(&["新しい見出し"]))).unwrap().font_size, Some(40.0));
 }
 
+/// Words formatted unlike the first words of their paragraph are marked with what differs, each paragraph against its
+/// own first words (as set_text keeps them); the mark's format given back to the new words leaves the same mark.
+#[test]
+fn words_formatted_unlike_their_paragraph_are_marked() {
+    use crate::shared::{Mark, TextFormat};
+    let mut session = blank();
+    let slide = session.inspect().into_presentation().slides[0].id;
+    let title = r#"{"placeholder": "title"}"#;
+    apply(
+        &mut session,
+        &format!(
+            r##"[{{"op": "set_text", "slide": {slide}, "shape": {title}, "text": ["締切は金曜", "必ず守る"]}},
+                {{"op": "format_text", "slide": {slide}, "shape": {title}, "match": "金曜", "format": {{"bold": true, "underline": true}}}},
+                {{"op": "format_text", "slide": {slide}, "shape": {title}, "match": "守る", "format": {{"color": "#FF0000"}}}}]"##
+        ),
+    )
+    .unwrap();
+    let marks = |session: &Session| session.inspect().into_presentation().slides[0].shapes.iter().flat_map(|s| s.marks.clone()).collect::<Vec<_>>();
+    let mark = |text: &str, format| Mark { cell: None, text: text.into(), format };
+    let bold_underline = TextFormat { bold: Some(true), underline: Some(true), ..Default::default() };
+    assert_eq!(marks(&session), [mark("金曜", bold_underline.clone()), mark("守る", TextFormat { color: Some("#FF0000".into()), ..Default::default() })]);
+    let json = serde_json::to_string(&session.inspect()).unwrap();
+    assert!(json.contains(r#""marks":[{"text":"金曜","format":{"bold":true,"underline":true}}"#), "{json}");
+
+    apply(
+        &mut session,
+        &format!(
+            r#"[{{"op": "set_text", "slide": {slide}, "shape": {title}, "text": ["Due Friday", "Keep to it"]}},
+                {{"op": "format_text", "slide": {slide}, "shape": {title}, "match": "Friday", "format": {{"bold": true, "underline": true}}}}]"#
+        ),
+    )
+    .unwrap();
+    assert_eq!(marks(&session), [mark("Friday", bold_underline)]);
+}
+
 /// Replace text goes through shapes and table cells of every slide, and says how many it replaced; none found is an
 /// error the agent can read.
 #[test]

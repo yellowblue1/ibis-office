@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) ibis inc.
 // Additional terms under AGPL-3.0 section 7(b): see NOTICE.
-//! The document as the agent reads it: the blocks of its body in order (paragraphs and tables), each with its id, and
-//! the paragraph styles it can be given. The ids are the document's: they stay while it is open, and are what
-//! [`Op`](crate::document::Op)s name; a file is numbered as it is read, so the same bytes give the same ids. An id
-//! once given is not given again while the file is open, even after its block is deleted.
+//! The document as the agent reads it: the blocks of its body in order (paragraphs and tables), each with its id, its
+//! headers and footers the same way, and the paragraph styles it can be given. The ids are the document's: they stay
+//! while it is open, and are what [`Op`](crate::document::Op)s name; a file is numbered as it is read, so the same
+//! bytes give the same ids. An id once given is not given again while the file is open, even after its block is deleted.
 
 use ibis_doc_model::Presentation;
-use ibis_doc_model::flow::{Block, FlowDocument, FlowParagraph, FlowStyles, StyleKind};
+use ibis_doc_model::flow::{Block, FlowDocument, FlowParagraph, FlowRun, FlowRunKind, FlowRunStyle, FlowStyles, PartKind, StyleKind};
 use serde::Serialize;
+
+use crate::shared::{Mark, TextFormat, hex, marks};
 
 #[derive(Debug, Serialize)]
 pub struct Inspection {
@@ -22,11 +24,20 @@ pub struct Inspection {
     /// they are accepted, and is not edited until the person accepts or rejects them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub revisions: bool,
-    /// The paragraphs of the header and the footer (of the last section's pages), read only.
+    /// The headers and footers with text in them. Their paragraphs and tables are changed in place by id, as the
+    /// body's are.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub header: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub footer: Vec<String>,
+    pub headers_footers: Vec<PartInfo>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartInfo {
+    /// `header`, `footer`, `first_page_header`, `first_page_footer`, `even_page_header` or `even_page_footer`.
+    pub part: &'static str,
+    /// The section whose pages it is on, from 1 in the document's order; given when there is more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<usize>,
+    pub blocks: Vec<BlockInfo>,
 }
 
 #[derive(Debug, Serialize)]
@@ -50,11 +61,14 @@ pub struct BlockInfo {
     /// A table's cells' paragraphs, by row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cells: Option<Vec<Vec<Vec<String>>>>,
+    /// Words formatted unlike the first words of their paragraph (of their cell, in a table).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
 }
 
 pub fn inspect(model: &Presentation, name: &str, dirty: bool) -> Inspection {
     let Some(doc) = model.flow.as_deref() else {
-        return Inspection { name: name.to_string(), dirty, styles: Vec::new(), blocks: Vec::new(), revisions: false, header: Vec::new(), footer: Vec::new() };
+        return Inspection { name: name.to_string(), dirty, styles: Vec::new(), blocks: Vec::new(), revisions: false, headers_footers: Vec::new() };
     };
     Inspection {
         name: name.to_string(),
@@ -62,16 +76,66 @@ pub fn inspect(model: &Presentation, name: &str, dirty: bool) -> Inspection {
         styles: super::ops::offered_styles(&doc.styles).into_iter().map(|s| s.name).collect(),
         blocks: doc.body.iter().map(|b| block_info(doc, b)).collect(),
         revisions: super::ops::has_revisions(doc),
-        header: paragraphs(&doc.header),
-        footer: paragraphs(&doc.footer),
+        headers_footers: headers_footers(doc),
     }
+}
+
+/// Each section's own headers and footers (not those it takes from the section before), the last section's being the
+/// document's.
+fn headers_footers(doc: &FlowDocument) -> Vec<PartInfo> {
+    let earlier: Vec<_> = doc.body.iter().filter_map(|b| if let Block::Paragraph(p) = b { p.section.as_deref() } else { None }).collect();
+    let sections = earlier.len() + 1;
+    let numbered = |n: usize| (sections > 1).then_some(n);
+    let mut out = Vec::new();
+    for (n, setup) in earlier.iter().enumerate() {
+        for kind in PartKind::ALL {
+            if let Some(blocks) = &setup.parts[kind.index()] {
+                out.extend(part_info(doc, kind, numbered(n + 1), blocks));
+            }
+        }
+    }
+    for (kind, blocks) in [
+        (PartKind::Header, &doc.header),
+        (PartKind::Footer, &doc.footer),
+        (PartKind::HeaderFirst, &doc.header_first),
+        (PartKind::FooterFirst, &doc.footer_first),
+        (PartKind::HeaderEven, &doc.header_even),
+        (PartKind::FooterEven, &doc.footer_even),
+    ] {
+        out.extend(part_info(doc, kind, numbered(sections), blocks));
+    }
+    out
+}
+
+fn part_info(doc: &FlowDocument, kind: PartKind, section: Option<usize>, blocks: &[Block]) -> Option<PartInfo> {
+    if blocks.iter().all(|b| matches!(b, Block::Paragraph(p) if text(p).is_empty())) {
+        return None;
+    }
+    let part = match kind {
+        PartKind::Header => "header",
+        PartKind::Footer => "footer",
+        PartKind::HeaderFirst => "first_page_header",
+        PartKind::FooterFirst => "first_page_footer",
+        PartKind::HeaderEven => "even_page_header",
+        PartKind::FooterEven => "even_page_footer",
+    };
+    Some(PartInfo { part, section, blocks: blocks.iter().map(|b| block_info(doc, b)).collect() })
 }
 
 fn block_info(doc: &FlowDocument, block: &Block) -> BlockInfo {
     match block {
         Block::Paragraph(p) => {
             let list = p.list.map(|l| if doc.styles.numbering.level(l.num_id, 0).is_some_and(|level| level.format == "bullet") { "bullet" } else { "numbered" });
-            BlockInfo { id: p.id, kind: "paragraph", text: Some(text(p)), style: style_name(&doc.styles, p), list, level: p.list.map(|l| l.level), cells: None }
+            BlockInfo {
+                id: p.id,
+                kind: "paragraph",
+                text: Some(text(p)),
+                style: style_name(&doc.styles, p),
+                list,
+                level: p.list.map(|l| l.level),
+                cells: None,
+                marks: paragraph_marks(&[p], None),
+            }
         }
         Block::Table(t) => BlockInfo {
             id: t.id,
@@ -81,7 +145,49 @@ fn block_info(doc: &FlowDocument, block: &Block) -> BlockInfo {
             list: None,
             level: None,
             cells: Some(t.rows.iter().map(|row| row.cells.iter().map(|cell| paragraphs(&cell.blocks)).collect()).collect()),
+            marks: t
+                .rows
+                .iter()
+                .enumerate()
+                .flat_map(|(r, row)| {
+                    row.cells.iter().enumerate().flat_map(move |(c, cell)| {
+                        let ps: Vec<&FlowParagraph> = cell.blocks.iter().filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None }).collect();
+                        paragraph_marks(&ps, Some([r, c]))
+                    })
+                })
+                .collect(),
         },
+    }
+}
+
+/// The marks of `paragraphs` (a cell's are all of its own) against the first words of the first of them.
+fn paragraph_marks(paragraphs: &[&FlowParagraph], cell: Option<[usize; 2]>) -> Vec<Mark> {
+    let base = paragraphs.iter().flat_map(|p| kept(p)).find(|r| matches!(&r.kind, FlowRunKind::Text(t) if !t.is_empty())).map(|r| r.style.clone());
+    let Some(base) = base else { return Vec::new() };
+    let pieces = paragraphs.iter().flat_map(|p| {
+        let words = kept(p).map(|r| match &r.kind {
+            FlowRunKind::Text(t) => Some((t.clone(), differences(&base, &r.style))),
+            _ => None,
+        });
+        // A mark ends with its paragraph.
+        words.chain(std::iter::once(None)).collect::<Vec<_>>()
+    });
+    marks(pieces, cell)
+}
+
+/// The paragraph's runs but those a tracked change deleted, as [`text`] counts them.
+fn kept(p: &FlowParagraph) -> impl Iterator<Item = &FlowRun> {
+    p.runs.iter().filter(|r| !r.revision.as_ref().is_some_and(|v| v.kind.is_delete()))
+}
+
+fn differences(base: &FlowRunStyle, run: &FlowRunStyle) -> TextFormat {
+    TextFormat {
+        bold: (run.bold != base.bold).then_some(run.bold),
+        italic: (run.italic != base.italic).then_some(run.italic),
+        underline: (run.underline != base.underline).then_some(run.underline),
+        size: (run.size != base.size).then_some(f64::from(run.size) / 100.0),
+        color: (run.color != base.color).then(|| hex(run.color)),
+        font: if run.font != base.font { run.font.clone() } else { None },
     }
 }
 
@@ -95,7 +201,7 @@ fn paragraphs(blocks: &[Block]) -> Vec<String> {
 /// it would shift are never counted.
 pub(super) fn text(p: &FlowParagraph) -> String {
     let text = if p.runs.iter().any(|r| r.revision.as_ref().is_some_and(|v| v.kind.is_delete())) {
-        FlowParagraph { runs: p.runs.iter().filter(|r| !r.revision.as_ref().is_some_and(|v| v.kind.is_delete())).cloned().collect(), ..p.clone() }.text()
+        FlowParagraph { runs: kept(p).cloned().collect(), ..p.clone() }.text()
     } else {
         p.text()
     };

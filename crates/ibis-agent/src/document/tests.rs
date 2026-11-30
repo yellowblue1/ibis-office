@@ -223,6 +223,136 @@ fn replace_text_in_paragraphs_and_cells() {
     assert!(err.message.contains("not in the text"), "{err}");
 }
 
+/// A document whose body reads 本文, whose header reads 社内資料, whose footer is a one-cell table reading 取扱注意, and
+/// whose first page's header reads 表紙: made in the body by the operations, then moved where they belong.
+fn with_headers() -> Session {
+    use ibis_doc_model::flow::Block;
+    let mut session = blank();
+    let first = first_id(&session);
+    apply(
+        &mut session,
+        &format!(
+            r#"[{{"op": "set_text", "paragraph": {first}, "text": "本文"}},
+                {{"op": "insert_paragraphs", "after": {first}, "text": ["社内資料", "表紙"]}},
+                {{"op": "add_table", "after": {first}, "rows": [[["取扱注意"]]]}}]"#
+        ),
+    )
+    .unwrap();
+    let mut model = session.model().clone();
+    let mut doc = (*model.flow.take().unwrap()).clone();
+    let unused = doc.new_id();
+    let cover = doc.body.remove(3);
+    let header = doc.body.remove(2);
+    let table = doc.body.remove(1);
+    let Block::Paragraph(mut after_table) = cover.clone() else { unreachable!() };
+    after_table.runs.clear();
+    doc.header = vec![header];
+    doc.header_first = vec![cover];
+    doc.title_page = true;
+    doc.linked = [false; 6];
+    after_table.id = unused;
+    doc.footer = vec![table, Block::Paragraph(after_table)];
+    model.flow = Some(std::sync::Arc::new(doc));
+    session.document = ibis_doc_model::Document::new(model);
+    session
+}
+
+/// The text of each header and footer of the summary, a table as its cells' text.
+fn parts(session: &Session) -> Vec<(&'static str, Vec<String>)> {
+    read(session)
+        .headers_footers
+        .into_iter()
+        .map(|p| (p.part, p.blocks.into_iter().map(|b| b.text.unwrap_or_else(|| b.cells.unwrap().concat().concat().join("|"))).collect()))
+        .collect()
+}
+
+/// The headers and footers are read with their ids, and the operations that change a paragraph or a table in place
+/// change theirs, as they do the body's; those that add or remove blocks keep to the body.
+#[test]
+fn headers_and_footers_are_read_and_changed_in_place() {
+    let mut session = with_headers();
+    assert_eq!(
+        parts(&session),
+        [("header", vec!["社内資料".to_string()]), ("footer", vec!["取扱注意".into(), "".into()]), ("first_page_header", vec!["表紙".into()])]
+    );
+    let doc = read(&session);
+    assert!(doc.headers_footers.iter().all(|p| p.section.is_none()), "one section: no number");
+    let json = serde_json::to_string(&session.inspect()).unwrap();
+    assert!(json.contains(r#""headers_footers":[{"part":"header","blocks":[{"id":"#), "{json}");
+    assert!(!serde_json::to_string(&blank().inspect()).unwrap().contains("headers_footers"));
+    let (header, table, cover) = (doc.headers_footers[0].blocks[0].id, doc.headers_footers[1].blocks[0].id, doc.headers_footers[2].blocks[0].id);
+    apply(
+        &mut session,
+        &format!(
+            r#"[{{"op": "set_text", "paragraph": {header}, "text": "Internal use"}},
+                {{"op": "format_text", "paragraph": {header}, "match": "Internal", "format": {{"bold": true}}}},
+                {{"op": "set_cell", "table": {table}, "row": 0, "column": 0, "text": ["Confidential"]}},
+                {{"op": "set_text", "paragraph": {cover}, "text": "Cover"}}]"#
+        ),
+    )
+    .unwrap();
+    for s in [&session, &reopened(&session)] {
+        assert_eq!(parts(s), [("header", vec!["Internal use".to_string()]), ("footer", vec!["Confidential".into(), "".into()]), ("first_page_header", vec!["Cover".into()])]);
+        let ibis_doc_model::flow::Block::Paragraph(p) = &flow(s).header[0] else { panic!() };
+        assert_eq!(p.runs.iter().map(|r| r.format.bold == Some(true)).collect::<Vec<_>>(), [true, false]);
+        assert_eq!(texts(s), ["本文"], "the body is as it was");
+    }
+
+    let applied = apply(&mut session, r#"{"op": "replace_text", "find": "Cover", "replace": "Title"}"#).unwrap();
+    assert_eq!(applied.replaced, 1);
+    assert_eq!(parts(&session)[2].1, ["Title"]);
+    let err = apply(&mut session, &format!(r#"{{"op": "insert_paragraphs", "after": {header}, "text": ["x"]}}"#)).unwrap_err();
+    assert!(err.message.contains("header or footer"), "{err}");
+}
+
+/// Words formatted unlike the first words of their paragraph or cell are marked with what differs, as format_text takes
+/// it, so that a new text set over them can be given it again.
+#[test]
+fn words_formatted_unlike_their_paragraph_are_marked() {
+    use crate::shared::{Mark, TextFormat};
+    let mut session = blank();
+    let first = first_id(&session);
+    let applied = apply(
+        &mut session,
+        &format!(
+            r##"[{{"op": "set_text", "paragraph": {first}, "text": "締切は金曜、必ず守ること"}},
+                {{"op": "format_text", "paragraph": {first}, "match": "金曜", "format": {{"bold": true, "underline": true}}}},
+                {{"op": "format_text", "paragraph": {first}, "match": "必ず", "format": {{"color": "#FF0000"}}}},
+                {{"op": "add_table", "after": {first}, "rows": [[["A案 推奨"], ["B案"]]], "as": "t"}},
+                {{"op": "format_text", "table": "t", "cell": [0, 0], "match": "推奨", "format": {{"italic": true}}}}]"##
+        ),
+    )
+    .unwrap();
+    let mark = |cell, text: &str, format| Mark { cell, text: text.into(), format };
+    let doc = read(&session);
+    assert_eq!(
+        doc.blocks[0].marks,
+        [
+            mark(None, "金曜", TextFormat { bold: Some(true), underline: Some(true), ..Default::default() }),
+            mark(None, "必ず", TextFormat { color: Some("#FF0000".into()), ..Default::default() })
+        ]
+    );
+    assert_eq!(doc.blocks[1].marks, [mark(Some([0, 0]), "推奨", TextFormat { italic: Some(true), ..Default::default() })]);
+    let json = serde_json::to_string(&session.inspect()).unwrap();
+    assert!(json.contains(r#""marks":[{"text":"金曜","format":{"bold":true,"underline":true}}"#), "{json}");
+    assert!(json.contains(r#""marks":[{"cell":[0,0],"text":"推奨","format":{"italic":true}}]"#), "{json}");
+
+    // Set over, the words take the first words' format, and the mark's format puts it back.
+    let table = applied.created[3]["table"].as_u64().unwrap();
+    apply(
+        &mut session,
+        &format!(
+            r#"[{{"op": "set_text", "paragraph": {first}, "text": "Due Friday, without fail"}},
+                {{"op": "format_text", "paragraph": {first}, "match": "Friday", "format": {{"bold": true, "underline": true}}}},
+                {{"op": "set_cell", "table": {table}, "row": 0, "column": 0, "text": ["Plan A recommended"]}}]"#
+        ),
+    )
+    .unwrap();
+    let doc = read(&session);
+    assert_eq!(doc.blocks[0].marks, [mark(None, "Friday", TextFormat { bold: Some(true), underline: Some(true), ..Default::default() })]);
+    assert!(doc.blocks[1].marks.is_empty());
+}
+
 /// Paragraphs go before and after blocks, in a style; deleted, they and tables are gone; the result saves.
 #[test]
 fn paragraphs_are_inserted_where_named_and_deleted() {

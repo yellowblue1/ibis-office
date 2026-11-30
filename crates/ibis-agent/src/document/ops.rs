@@ -4,8 +4,9 @@
 //! The operations an agent edits a document with, and how they become the editor's commands (those the Word editor
 //! makes for the same edits).
 //!
-//! Sizes are in points, colours `#RRGGBB`, and the body's paragraphs and tables are named by the ids [`crate::inspect`]
-//! gives, or, for one made earlier in the same list, by the name its `as` gave it.
+//! Sizes are in points, colours `#RRGGBB`, and paragraphs and tables are named by the ids [`crate::inspect`] gives, or,
+//! for one made earlier in the same list, by the name its `as` gave it. The operations that change a paragraph or a
+//! table in place take those of the headers and footers too; those that add, move or remove blocks take the body's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -61,8 +62,8 @@ pub enum Op {
     SetText { paragraph: Ref, text: Line },
     /// Remove paragraphs and tables of the body.
     Delete { blocks: Vec<Ref> },
-    /// Replace every `find` with `replace`, in the body's paragraphs and its tables' cells, or in `paragraph` only (a
-    /// paragraph or a table), keeping the format of the text replaced.
+    /// Replace every `find` with `replace`, in the paragraphs of the body, the headers and the footers and their
+    /// tables' cells, or in `paragraph` only (a paragraph or a table), keeping the format of the text replaced.
     ReplaceText { find: String, replace: String, paragraph: Option<Ref> },
     /// Give a paragraph's text (or each `match` in it; the text of cell `cell` [row, column] of `table`) a character
     /// format.
@@ -304,11 +305,8 @@ impl Planner<'_> {
                 }
                 holdable(replace)?;
                 let ids = match paragraph {
-                    Some(r) => {
-                        let index = self.block(r)?;
-                        all_paragraphs(std::slice::from_ref(&self.doc().body[index]))
-                    }
-                    None => all_paragraphs(&self.doc().body),
+                    Some(r) => all_paragraphs(std::slice::from_ref(self.find(r)?)),
+                    None => text_lists(self.doc()).into_iter().flat_map(all_paragraphs).collect(),
                 };
                 let doc = self.doc();
                 let n = find.chars().count();
@@ -574,28 +572,46 @@ impl Planner<'_> {
         }
     }
 
+    fn id(&self, r: &Ref) -> Result<u32, String> {
+        match r {
+            Ref::Id(id) => Ok(*id),
+            Ref::Name(name) => self.names.get(name).copied().ok_or_else(|| format!("nothing named {name:?} was made before")),
+        }
+    }
+
     /// The index in the body of the block `r` names.
     fn block(&self, r: &Ref) -> Result<usize, String> {
-        let id = match r {
-            Ref::Id(id) => *id,
-            Ref::Name(name) => *self.names.get(name).ok_or_else(|| format!("nothing named {name:?} was made before"))?,
-        };
+        let id = self.id(r)?;
         let doc = self.doc();
         doc.body.iter().position(|b| block_id(b) == id).ok_or_else(|| match flow_command::locate(doc, id) {
-            Some(_) => format!("{id} is not a block of the body (a cell's paragraph, the header's…)"),
+            Some((Container::Cell { .. }, _)) => format!("{id} is a paragraph of a table's cell, not a block of the body"),
+            Some(_) => format!("{id} is in a header or footer: this operation adds, moves or removes blocks of the body"),
             None => format!("no block {id}"),
         })
     }
 
+    /// The paragraph or table `r` names, of the body, a header or a footer.
+    fn find(&self, r: &Ref) -> Result<&Block, String> {
+        let id = self.id(r)?;
+        let doc = self.doc();
+        match flow_command::locate(doc, id) {
+            Some((container @ (Container::Body | Container::Header | Container::Footer | Container::Part { .. }), index)) => {
+                Ok(&flow_command::blocks(doc, container).expect("located")[index])
+            }
+            Some(_) => Err(format!("{id} is a paragraph of a table's cell: name the table and the cell")),
+            None => Err(format!("no block {id}")),
+        }
+    }
+
     fn paragraph(&self, r: &Ref) -> Result<u32, String> {
-        match &self.doc().body[self.block(r)?] {
+        match self.find(r)? {
             Block::Paragraph(p) => Ok(p.id),
             Block::Table(t) => Err(format!("{} is a table, not a paragraph", t.id)),
         }
     }
 
     fn table(&self, r: &Ref) -> Result<u32, String> {
-        match &self.doc().body[self.block(r)?] {
+        match self.find(r)? {
             Block::Table(t) => Ok(t.id),
             Block::Paragraph(p) => Err(format!("{} is a paragraph, not a table", p.id)),
         }
@@ -605,26 +621,32 @@ impl Planner<'_> {
     fn paragraphs(&self, refs: &[Ref]) -> Result<Vec<u32>, String> {
         let mut ids = Vec::new();
         for r in refs {
-            let index = self.block(r)?;
-            ids.extend(all_paragraphs(std::slice::from_ref(&self.doc().body[index])));
+            ids.extend(all_paragraphs(std::slice::from_ref(self.find(r)?)));
         }
         Ok(ids)
     }
 
-    fn table_rows(&self, table: u32) -> usize {
-        match self.doc().body.iter().find(|b| block_id(b) == table) {
-            Some(Block::Table(t)) => t.rows.len(),
-            _ => 0,
+    fn table_of(&self, table: u32) -> Option<&ibis_doc_model::flow::FlowTable> {
+        let doc = self.doc();
+        let (container, index) = flow_command::locate(doc, table)?;
+        match flow_command::blocks(doc, container)?.get(index)? {
+            Block::Table(t) => Some(t),
+            Block::Paragraph(_) => None,
         }
     }
 
+    fn table_rows(&self, table: u32) -> usize {
+        self.table_of(table).map_or(0, |t| t.rows.len())
+    }
+
     fn cell(&self, table: u32, row: usize, column: usize) -> Result<&[Block], String> {
-        flow_command::blocks(self.doc(), Container::Cell { table, row, cell: column }).ok_or_else(|| {
-            let rows = self.table_rows(table);
-            match self.doc().body.iter().find(|b| block_id(b) == table) {
-                Some(Block::Table(t)) if row < rows => format!("no cell [{row}, {column}] (row {row} has {} cells)", t.rows[row].cells.len()),
-                _ => format!("no cell [{row}, {column}] (the table has {rows} rows)"),
+        flow_command::blocks(self.doc(), Container::Cell { table, row, cell: column }).ok_or_else(|| match self.table_of(table) {
+            Some(t) if row < t.rows.len() && column < t.rows[row].cells.len() => {
+                format!("the cells of table {table} are not edited where it is (a header's or footer's other than a section's usual ones)")
             }
+            Some(t) if row < t.rows.len() => format!("no cell [{row}, {column}] (row {row} has {} cells)", t.rows[row].cells.len()),
+            Some(t) => format!("no cell [{row}, {column}] (the table has {} rows)", t.rows.len()),
+            None => format!("no table {table}"),
         })
     }
 
@@ -670,6 +692,19 @@ fn block_id(block: &Block) -> u32 {
         Block::Paragraph(p) => p.id,
         Block::Table(t) => t.id,
     }
+}
+
+/// The lists of blocks the document's text is in: the body, then every header and footer.
+fn text_lists(doc: &FlowDocument) -> Vec<&[Block]> {
+    let mut lists: Vec<&[Block]> = vec![&doc.body, &doc.header, &doc.footer, &doc.header_first, &doc.footer_first, &doc.header_even, &doc.footer_even];
+    for b in &doc.body {
+        if let Block::Paragraph(p) = b
+            && let Some(section) = &p.section
+        {
+            lists.extend(section.parts.iter().flatten().map(Vec::as_slice));
+        }
+    }
+    lists
 }
 
 /// The paragraphs of `blocks`, those in tables' cells too, in order.
