@@ -18,8 +18,8 @@ impl SlideEditor {
             Some(InfoBarKind::MarkAsFinal)
         } else if self.is_pptx_read_only_recommended() && !self.is_pptx_read_only_dismissed() {
             Some(InfoBarKind::ReadOnlyRecommended)
-        } else if self.opened_from_legacy && !self.read_only {
-            // An old .ppt: same rule as the document screen's compatibility bar (no bar under `?view=1`).
+        } else if self.opened_from_legacy && !self.read_only && self.show_menu_bar {
+            // An old .ppt: same rule as the document screen's compatibility bar (no bar under `?view=1` nor `?menuBar=0`).
             Some(InfoBarKind::LegacyFormat)
         } else {
             None

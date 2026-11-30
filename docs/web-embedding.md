@@ -16,7 +16,7 @@ From the URL of the editor:
 | Parameter | Meaning |
 |---|---|
 | `view=1` | Open in read-only viewing mode (`0` or `false` turns it off). The menu bar and toolbar remain shown by default even when `view=1`. |
-| `menuBar=0` | Hide the menu bar, and with it the title row (file name, undo and redo) and a Word document's compatibility-mode bar, so the pages start at the top whether or not the document is editable (shown by default, `menuBar=1`). |
+| `menuBar=0` | Hide the menu bar for good (its keys and the toolbar's ▴/▾ do not bring it back), and with it the title row (unless `close=1` or `download=1` puts a button there) and the old-format bars (a Word document's compatibility mode, an old .ppt or .xls), whether or not the document is editable (shown by default, `menuBar=1`). |
 | `toolBar=0` | Hide the toolbar (shown by default, `toolBar=1`). |
 | `slideList=0` | Hide a presentation's slide list (thumbnails and outline) left of the slide, so the slide takes the whole width (shown by default, `slideList=1`). |
 | `embedded=0` | Behave as a page of its own (by default, in an iframe, the editor is embedded: the first start does not offer the fonts to download, and a Word document opens fitted to the page width). `embedded=1` makes it embedded outside an iframe. |

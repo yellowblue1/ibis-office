@@ -3465,15 +3465,7 @@ impl Render for SlideEditor {
             .on_action(cx.listener(Self::close_file))
             .when(self.has_document, |d| d.on_action(cx.listener(Self::save)).on_action(cx.listener(Self::save_as)).on_action(cx.listener(|this, _: &crate::actions::PrintFile, window, cx| this.print(window, cx))))
             .when(self.has_document, |d| {
-                d.on_action(cx.listener(|this, _: &crate::actions::ToggleMenus, _, cx| {
-                    if !this.show_menu_bar {
-                        this.show_menu_bar = true;
-                        this.chrome_compact = false;
-                    } else {
-                        this.chrome_compact = !this.chrome_compact;
-                    }
-                    cx.notify();
-                }))
+                d.on_action(cx.listener(|this, _: &crate::actions::ToggleMenus, _, cx| this.toggle_menus(cx)))
             })
             .on_action(cx.listener(|this, _: &crate::actions::ZoomInView, window, cx| this.step_zoom(true, window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::ZoomOutView, window, cx| this.step_zoom(false, window, cx)))

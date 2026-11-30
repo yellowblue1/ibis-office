@@ -1656,6 +1656,21 @@ pub(crate) fn render_window_controls(window: &Window, editor: &WeakEntity<SlideE
 }
 
 impl SlideEditor {
+    /// The menus' ▴/▾ (and ⌘⇧F): the menu bar comes back, or the chrome folds. Not where the page that embeds the
+    /// editor hid the menu bar (`?menuBar=0`): that page has the chrome, and two editors beside each other keep the same top.
+    pub(crate) fn toggle_menus(&mut self, cx: &mut Context<Self>) {
+        if !crate::embed::show_menu_bar() {
+            return;
+        }
+        if !self.show_menu_bar {
+            self.show_menu_bar = true;
+            self.chrome_compact = false;
+        } else {
+            self.chrome_compact = !self.chrome_compact;
+        }
+        cx.notify();
+    }
+
     /// The menus for the open document: the shell's, then the format's additions.
     pub fn menus(&self) -> Menus {
         let mut menus = self.menus_unpruned();
@@ -2009,21 +2024,13 @@ impl SlideEditor {
             .children(shown.iter().enumerate().map(|(i, item)| tool_item(item, i, &editor)))
             .child(gap)
             .children(more)
-            .child(tool_item(
+            .children(crate::embed::show_menu_bar().then(|| tool_item(
                 &ToolButton::new("toggle-menus", if compact { "keyboard_arrow_down" } else { "keyboard_arrow_up" }, if compact { "_shell.show-menus-f" } else { "_shell.hide-menus-f" })
-                    .click(|this, _, cx| {
-                        if !this.show_menu_bar {
-                            this.show_menu_bar = true;
-                            this.chrome_compact = false;
-                        } else {
-                            this.chrome_compact = !this.chrome_compact;
-                        }
-                        cx.notify();
-                    })
+                    .click(|this, _, cx| this.toggle_menus(cx))
                     .into(),
                 9999,
                 &editor,
-            ));
+            )));
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", feature = "scenarios"))]
         if in_title_row {
             let icons = h_flex().flex_none().gap(px(8.)).pl(px(TITLE_ROW_PADDING_LEFT)).pt(px(8.));
