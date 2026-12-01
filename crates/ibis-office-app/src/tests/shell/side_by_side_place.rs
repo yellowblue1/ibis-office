@@ -127,26 +127,44 @@ fn place_of_a_document() {
         let first = s.update(|e, _, _| e.agent_place_changed()).expect("the person's first move is told");
         assert!(!first.contains(r#""top":{"block":0,"offset":0.0}"#), "{first}");
 
-        // An agent's edit that moves the blocks under the view is told, once, so the original beside shows the same
-        // blocks. (A read-only editor is not edited.)
+        // An agent's edit that moves the blocks under the view is told, so the original beside shows the same blocks.
+        // (A read-only editor is not edited.)
         if !view {
+            let first = |s: &mut Scenario| {
+                s.with(|e, _| match &e.flow().unwrap().body[0] {
+                    Block::Paragraph(p) => p.id,
+                    Block::Table(t) => t.id,
+                })
+            };
             show(&mut s, r#"{"top":{"block":30,"offset":0}}"#).unwrap();
             not_told_back(&mut s);
-            let first = s.with(|e, _| match &e.flow().unwrap().body[0] {
-                Block::Paragraph(p) => p.id,
-                Block::Table(t) => t.id,
-            });
             let before = place(&mut s).top;
-            s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"insert_paragraphs","before":{first},"text":["New","Paragraphs"]}}]"#), window, cx)).expect("the edit");
+            let ops = format!(r#"[{{"op":"insert_paragraphs","before":{},"text":["New","Paragraphs"]}}]"#, first(&mut s));
+            s.update(|e, window, cx| e.agent_apply(&ops, window, cx)).expect("the edit");
             s.wait(100);
             let after = place(&mut s).top;
             assert_ne!(after, before, "the edit moved the blocks under the view");
             let told = changed(&mut s).expect("an agent's edit is told");
             let Top::Block { block, .. } = after else { panic!("a document's place") };
             assert!(told.contains(&format!(r#""top":{{"block":{block},"#)), "{told}");
-            assert_eq!(changed(&mut s), None, "told once");
+            s.wait(50);
+            assert_eq!(changed(&mut s), None, "the same place is not told again");
+
+            // An edit drawn with a `show` not yet drawn (the page showing the person's move in the original) is drawn
+            // after it: the edit's place is told, so the two do not stay apart.
+            let ops = format!(r#"[{{"op":"insert_paragraphs","before":{},"text":["More"]}}]"#, first(&mut s));
+            s.update(|e, window, cx| {
+                e.agent_show(r#"{"top":{"block":20,"offset":0}}"#, window, cx).unwrap();
+                e.agent_apply(&ops, window, cx)
+            })
+            .expect("the edit");
+            s.wait(100);
+            let told = changed(&mut s).expect("the edit drawn after a show is told");
+            let Top::Block { block, .. } = place(&mut s).top else { panic!("a document's place") };
+            assert!(told.contains(&format!(r#""top":{{"block":{block},"#)), "{told}");
+
             s.wheel((600.0, 400.0), -100.0);
-            assert!(s.update(|e, _, _| e.agent_place_changed()).is_some(), "the person's scroll is told");
+            assert!(changed(&mut s).is_some(), "the person's scroll is told");
         }
 
         // A block halfway down at the top edge; read back as it was given.
@@ -197,30 +215,39 @@ fn place_of_a_document() {
         nudge(&mut s);
         assert_eq!(changed(&mut s), None, "a place shown and pulled back is not told after the person's input");
 
-        // A place drawn a frame or more after the person's input is still theirs; one moved long after it, by neither the
-        // person nor an agent's edit, is not. (An undo with no key stands for the pages laid out again.)
+        // A place drawn a frame or more after the person's input or an agent's edit is still theirs; one moved long after
+        // both, by neither, is not. (An undo with no key stands for the pages laid out again.)
         if !view {
             let insert = |s: &mut Scenario| {
                 let first = s.with(|e, _| match &e.flow().unwrap().body[0] {
                     Block::Paragraph(p) => p.id,
                     Block::Table(t) => t.id,
                 });
-                s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"insert_paragraphs","before":{first},"text":["New"]}}]"#), window, cx)).expect("the edit");
+                let ops = format!(r#"[{{"op":"insert_paragraphs","before":{first},"text":["New"]}}]"#);
+                s.update(|e, window, cx| e.agent_apply(&ops, window, cx)).expect("the edit");
                 assert!(changed(s).is_some(), "the edit is told");
             };
             let undo = |s: &mut Scenario| s.update(|e, window, cx| e.undo(&crate::Undo, window, cx));
+            let wait_out = |s: &mut Scenario, frames: u8| {
+                for _ in 0..frames {
+                    let _ = changed(s);
+                }
+            };
+            use crate::shell::agent::{EDIT_FRAMES, PERSON_INPUT_FRAMES};
             insert(&mut s);
+            undo(&mut s);
+            assert!(changed(&mut s).is_some(), "a place changed in the frames after an edit is told");
+            insert(&mut s);
+            wait_out(&mut s, EDIT_FRAMES);
             nudge(&mut s);
             assert_eq!(changed(&mut s), None, "the input moved nothing yet");
             undo(&mut s);
             assert!(changed(&mut s).is_some(), "a place changed in the frames after the person's input is told");
             insert(&mut s);
             nudge(&mut s);
-            for _ in 0..crate::shell::agent::MOVE_FRAMES {
-                let _ = changed(&mut s);
-            }
+            wait_out(&mut s, EDIT_FRAMES.max(PERSON_INPUT_FRAMES));
             undo(&mut s);
-            assert_eq!(changed(&mut s), None, "a place changed long after the person's input is not told");
+            assert_eq!(changed(&mut s), None, "a place changed long after the input and the edit is not told");
         }
 
         if view {
@@ -366,6 +393,16 @@ fn place_of_a_workbook() {
         s.key("down");
         let moved = s.update(|e, _, _| e.agent_place_changed()).expect("a move is told");
         assert!(moved.contains(r#""at":{"sheet":1,"row":8,"column":2}"#), "{moved}");
+
+        if !view {
+            // An agent's edit on another sheet shows that sheet, and that is told.
+            show(&mut s, r#"{"top":{"sheet":0,"row":1,"column":1}}"#).unwrap();
+            not_told_back(&mut s);
+            let ops = r#"[{"op":"set_cells","sheet":"Second","at":"C3","values":[["e"]]}]"#;
+            s.update(|e, window, cx| e.agent_apply(ops, window, cx)).expect("the edit");
+            let told = changed(&mut s).expect("the sheet the edit showed is told");
+            assert!(told.contains(r#""top":{"sheet":1,"#), "{told}");
+        }
 
         // The active cell of a sheet not shown is the one it shows.
         show(&mut s, r#"{"top":{"sheet":0,"row":1,"column":1},"at":{"sheet":1,"row":3,"column":3}}"#).unwrap();

@@ -197,18 +197,19 @@ entered.
 
 A page can show two files of the same structure side by side, each in an editor of its own (an iframe each), and keep
 them at the same place: a translation (editable) beside its original (opened with `view=1`, read-only), made from a copy of
-the original by replacing its text. The editor tells where the person is; the page asks the other editor to show the same
-place. A place is by index, not by id, so it is the same in both files: the Nth block of a document's body (a paragraph
+the original by replacing its text. The editor tells where its view moved; the page asks the other editor to show the
+same place. A place is by index, not by id, so it is the same in both files: the Nth block of a document's body (a paragraph
 or a table, as `inspect`'s `blocks` are listed), the Nth slide and its Nth shape (as `inspect` lists them), the Nth sheet
 of a workbook (hidden ones counted: `number` − 1) and a cell.
 
-As the person scrolls, moves the caret or selects, the editor posts `{ source: 'ibisoffice-agent', type: 'place', place:
-{ top, at } }`: at most once a frame, and only when the place changed. A `place` is a move to follow: it is posted only
-within half a second of the person's own input to the editor (the mouse or a touch, the wheel, a key), or of an `apply`,
-which shows the slide or sheet it worked on and may move the blocks under the view (a translation runs longer than its
+As the person scrolls, moves the caret or selects, or an `apply` moves the view, the editor posts `{ source:
+'ibisoffice-agent', type: 'place', place: { top, at } }`: at most once a frame, and only when the place changed. It is
+posted only within 30 of the page's reads (about half a second at 60 frames a second) of the person's own input to the
+editor (the mouse or a touch, the wheel, a key), or of an `apply`: a presentation's or a workbook's `apply` shows the
+slide or sheet it worked on, and a document's may move the blocks under the view (a translation runs longer than its
 original), so the original beside it follows the agent's work. The place the document opens at is not posted: it comes
-with `ready` (`{ type: 'ready', place: { top, at } }`, the same shape), taken before any input. Nor is a place moved by
-the pages laid out again (fonts or pictures that came in) long after those, or by a `show`.
+with `ready` (`{ type: 'ready', place: { top, at } }`, the same shape), taken before any input. Nor is a place moved
+otherwise (the pages laid out again later: fonts or pictures that came in), or by a `show`.
 
 | Kind | `top`: what is at the view's top edge | `at`: where the caret or the selection is, or `null` |
 | --- | --- | --- |
@@ -235,7 +236,8 @@ select and scroll there, and nothing is edited.
   slide shown while the person types is refused, and changes nothing.
 - A refused `show` changes nothing.
 - The place a `show` puts the editor at, as drawn (a `top` past the end pulled back), is not posted back, so two editors
-  that follow each other do not answer each other's moves: the next `place` posted is the person's own next move.
+  that follow each other do not answer each other's moves: the next `place` posted is the person's own next move, or an
+  `apply`'s. An `apply` drawn with a `show` not yet drawn is drawn after it, so its place is posted.
 - A page that keeps a translation beside its original may show the translation only the original's `top`, and the
   original both: the caret and the selection stay the person's own in the editor they type in.
 - A document whose pages move side by side (表示 > ページの移動 > 左右), and a sheet shown in the page layout view

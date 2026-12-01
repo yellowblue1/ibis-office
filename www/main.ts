@@ -507,7 +507,7 @@ function isAgentRequest(data: unknown): data is AgentRequest {
  * `inspect` (the document with ids, JSON), `apply` (`params`: the operations; `{created, document}`, JSON), `state`
  * (`{dirty, revision}`, JSON), `save` (the file's bytes, transferred) and `show` (`params`: a place; `null`). Told
  * `{ source: 'ibisoffice-agent', type: 'ready' }` once the document is open, then `{ type: 'place', place }` as the person
- * moves (`tellPlace`).
+ * or an `apply` moves the view (`tellPlace`).
  */
 function listenToAgent(): void {
   const origin = embedOptions().targetOrigin;
@@ -548,7 +548,7 @@ function listenToAgent(): void {
       reply({ ok: false, error: String(error) });
     }
   });
-  // The place the document opens at comes with `ready`, not as a `place`: a `place` is the person's move.
+  // The place the document opens at comes with `ready`, not as a `place`: a `place` is a move, the person's or an `apply`'s.
   let opened: string | undefined;
   try {
     opened = agent_place_opened();
@@ -563,8 +563,8 @@ function listenToAgent(): void {
 }
 
 /**
- * Where the person is (scrolled to, and their caret or selection), told to the parent window as it changes, at most once a
- * frame: `{ source: 'ibisoffice-agent', type: 'place', place: { top, at } }`, for a page that keeps two editors side by
+ * Where the view is (scrolled to, and the caret or selection), told to the parent window as the person or an `apply` moves
+ * it, at most once a frame: `{ source: 'ibisoffice-agent', type: 'place', place: { top, at } }`, for a page that keeps two editors side by
  * side at the same place. A place the parent had shown (`show`) is not told back. The editor looks at its place only after
  * it was drawn, so a frame with nothing drawn costs a call and no more.
  */
