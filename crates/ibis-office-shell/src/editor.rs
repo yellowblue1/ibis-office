@@ -541,10 +541,10 @@ pub struct SlideEditor {
     /// pages laid out again all draw it), so the page's reading every frame costs nothing while nothing is drawn.
     pub(crate) agent_place_drawn: bool,
     /// The person used the mouse, the wheel, a touch or a key in the window since the place was last read: a place is told
-    /// only then, so one moved by an agent's edit or by the pages laid out again (fonts, pictures coming in) is not.
+    /// only after that or an agent's edit, so one moved by the pages laid out again (fonts, pictures coming in) is not.
     pub(crate) agent_person_input: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Frames left in which a changed place is told as the person's move (`agent::PERSON_INPUT_FRAMES`).
-    pub(crate) agent_input_frames: u8,
+    /// Frames left in which a changed place is told as a move, the person's or an agent's edit's (`agent::MOVE_FRAMES`).
+    pub(crate) agent_move_frames: u8,
     /// A `show` was applied and not yet drawn: the place drawn after it is taken as told.
     pub(crate) agent_showing: bool,
     /// Whether this document was opened from an AutoRecover snapshot (XLSX-FILE-015).
@@ -855,7 +855,7 @@ impl SlideEditor {
             agent_told_place: None,
             agent_place_drawn: true,
             agent_person_input: std::rc::Rc::new(std::cell::Cell::new(false)),
-            agent_input_frames: 0,
+            agent_move_frames: 0,
             agent_showing: false,
             is_recovered: false,
             autorecover_settings: None,

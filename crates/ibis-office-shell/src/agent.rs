@@ -31,7 +31,8 @@ impl SlideEditor {
     }
 
     /// Apply the operations of `ops` (JSON) as one edit, and show the slide they worked on. Answers what each made and
-    /// the document after, in JSON; nothing changes when they are refused.
+    /// the document after, in JSON; nothing changes when they are refused. Where the edit leaves the view is told as a
+    /// move (`agent_place_changed`), so the other editor of two side by side follows it.
     pub fn agent_apply(&mut self, ops: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
         let source = self.agent_source()?;
         let ops = ibis_agent::parse_ops(source.kind(), ops)?;
@@ -63,6 +64,7 @@ impl SlideEditor {
                 with_format!(self, clear_page_selection(self));
             }
         }
+        self.agent_move_frames = MOVE_FRAMES;
         cx.notify();
         let document = self.agent_summary(&source);
         Ok(serde_json::json!({ "created": planned.created, "document": document }).to_string())
@@ -82,31 +84,31 @@ impl SlideEditor {
         Ok((self.file_name.as_deref().unwrap_or_default().to_string(), bytes))
     }
 
-    /// Where the person is (`Place`), in JSON, when it is not the place last told or shown: the embedding page shows it in
-    /// the other editor of two side by side. A place this editor was asked to show is not told back, so two editors that
-    /// follow each other do not answer each other's moves.
+    /// Where the person is (`Place`), in JSON, when the person or an agent's edit moved it from the place last told or
+    /// shown: the embedding page shows it in the other editor of two side by side. A place this editor was asked to show
+    /// is not told back, so two editors that follow each other do not answer each other's moves.
     /// Meant to be read once a frame (`www/main.ts`).
     pub fn agent_place_changed(&mut self) -> Option<String> {
         if self.agent_person_input.take() {
-            self.agent_input_frames = PERSON_INPUT_FRAMES;
+            self.agent_move_frames = MOVE_FRAMES;
         }
-        let input_frames = self.agent_input_frames;
-        self.agent_input_frames = input_frames.saturating_sub(1);
-        // The drawing follows what moved the place: a frame drawn after the input may still show the place before it.
+        let move_frames = self.agent_move_frames;
+        self.agent_move_frames = move_frames.saturating_sub(1);
+        // The drawing follows what moved the place: a frame drawn after the move may still show the place before it.
         if !std::mem::take(&mut self.agent_place_drawn) {
             return None;
         }
         let place = serde_json::to_string(&self.agent_place()?).expect("serialisable");
         // The place shown is the one drawn: a `top` past the end is pulled back only when the view is laid out.
         if std::mem::take(&mut self.agent_showing) {
-            self.agent_input_frames = 0;
+            self.agent_move_frames = 0;
             self.agent_told_place = Some(place);
             return None;
         }
-        if input_frames == 0 || self.agent_told_place.as_deref() == Some(place.as_str()) {
+        if move_frames == 0 || self.agent_told_place.as_deref() == Some(place.as_str()) {
             return None;
         }
-        self.agent_input_frames = 0;
+        self.agent_move_frames = 0;
         self.agent_told_place = Some(place.clone());
         Some(place)
     }
@@ -213,9 +215,10 @@ struct Show {
     at: Option<At>,
 }
 
-/// How many frames after the person's last input a changed place is still theirs: a drag's or a wheel's place may be drawn
-/// a frame or more after the input that moved it.
-pub const PERSON_INPUT_FRAMES: u8 = 30;
+/// How many frames after the person's last input, or an agent's edit, a changed place is still told as that move: a drag's
+/// or a wheel's place may be drawn a frame or more after the input that moved it, and an edit's after the pages are laid
+/// out again.
+pub const MOVE_FRAMES: u8 = 30;
 
 /// An element of no size that notes the person's pointer input to the window: a button pressed, a drag (a selection, a
 /// scroll bar), the wheel, a touch drag, a pinch.

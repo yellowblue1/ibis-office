@@ -127,8 +127,8 @@ fn place_of_a_document() {
         let first = s.update(|e, _, _| e.agent_place_changed()).expect("the person's first move is told");
         assert!(!first.contains(r#""top":{"block":0,"offset":0.0}"#), "{first}");
 
-        // An agent's edit that moves the blocks under the view is not the person's move: nothing is told, until they
-        // scroll. (A read-only editor is not edited.)
+        // An agent's edit that moves the blocks under the view is told, once, so the original beside shows the same
+        // blocks. (A read-only editor is not edited.)
         if !view {
             show(&mut s, r#"{"top":{"block":30,"offset":0}}"#).unwrap();
             not_told_back(&mut s);
@@ -139,8 +139,12 @@ fn place_of_a_document() {
             let before = place(&mut s).top;
             s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"insert_paragraphs","before":{first},"text":["New","Paragraphs"]}}]"#), window, cx)).expect("the edit");
             s.wait(100);
-            assert_ne!(place(&mut s).top, before, "the edit moved the blocks under the view");
-            assert_eq!(s.update(|e, _, _| e.agent_place_changed()), None, "an agent's edit is not told");
+            let after = place(&mut s).top;
+            assert_ne!(after, before, "the edit moved the blocks under the view");
+            let told = changed(&mut s).expect("an agent's edit is told");
+            let Top::Block { block, .. } = after else { panic!("a document's place") };
+            assert!(told.contains(&format!(r#""top":{{"block":{block},"#)), "{told}");
+            assert_eq!(changed(&mut s), None, "told once");
             s.wheel((600.0, 400.0), -100.0);
             assert!(s.update(|e, _, _| e.agent_place_changed()).is_some(), "the person's scroll is told");
         }
@@ -193,7 +197,8 @@ fn place_of_a_document() {
         nudge(&mut s);
         assert_eq!(changed(&mut s), None, "a place shown and pulled back is not told after the person's input");
 
-        // A place drawn a frame or more after the person's input is still theirs; one long after it is not.
+        // A place drawn a frame or more after the person's input is still theirs; one moved long after it, by neither the
+        // person nor an agent's edit, is not. (An undo with no key stands for the pages laid out again.)
         if !view {
             let insert = |s: &mut Scenario| {
                 let first = s.with(|e, _| match &e.flow().unwrap().body[0] {
@@ -201,16 +206,20 @@ fn place_of_a_document() {
                     Block::Table(t) => t.id,
                 });
                 s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"insert_paragraphs","before":{first},"text":["New"]}}]"#), window, cx)).expect("the edit");
+                assert!(changed(s).is_some(), "the edit is told");
             };
+            let undo = |s: &mut Scenario| s.update(|e, window, cx| e.undo(&crate::Undo, window, cx));
+            insert(&mut s);
             nudge(&mut s);
             assert_eq!(changed(&mut s), None, "the input moved nothing yet");
-            insert(&mut s);
+            undo(&mut s);
             assert!(changed(&mut s).is_some(), "a place changed in the frames after the person's input is told");
+            insert(&mut s);
             nudge(&mut s);
-            for _ in 0..crate::shell::agent::PERSON_INPUT_FRAMES {
+            for _ in 0..crate::shell::agent::MOVE_FRAMES {
                 let _ = changed(&mut s);
             }
-            insert(&mut s);
+            undo(&mut s);
             assert_eq!(changed(&mut s), None, "a place changed long after the person's input is not told");
         }
 
@@ -265,6 +274,17 @@ fn place_of_a_presentation() {
         show(&mut s, r#"{"top":{"slide":99}}"#).unwrap();
         assert_eq!(shown(&mut s), 2);
         assert!(show(&mut s, r#"{"top":{"block":0}}"#).is_err());
+
+        if !view {
+            // An agent's edit shows the slide it worked on, and that is told, so the original beside shows it too.
+            show(&mut s, r#"{"top":{"slide":0}}"#).unwrap();
+            not_told_back(&mut s);
+            let (slide, shape) = s.with(|e, _| (e.presentation().slides[2].id.0, listed[0].0));
+            s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"set_text","slide":{slide},"shape":{shape},"text":["Three"]}}]"#), window, cx)).expect("the edit");
+            assert_eq!(shown(&mut s), 2);
+            let told = changed(&mut s).expect("the slide the edit showed is told");
+            assert!(told.contains(r#""top":{"slide":2}"#), "{told}");
+        }
 
         if !view {
             // A shape's text being typed in stays so through a `top` of its own slide; another slide is refused, changing

@@ -203,11 +203,12 @@ or a table, as `inspect`'s `blocks` are listed), the Nth slide and its Nth shape
 of a workbook (hidden ones counted: `number` − 1) and a cell.
 
 As the person scrolls, moves the caret or selects, the editor posts `{ source: 'ibisoffice-agent', type: 'place', place:
-{ top, at } }`: at most once a frame, and only when the place changed. A `place` is the person's move: it is posted only
-after their own input to the editor (the mouse or a touch, the wheel, a key), within half a second of it. The place the
-document opens at is not posted: it comes with `ready` (`{ type: 'ready', place: { top, at } }`, the same shape), taken
-before any input. Nor is a place moved without the person: by an `apply` (blocks added above the view), by the pages laid
-out again (fonts or pictures that came in), by a `show`.
+{ top, at } }`: at most once a frame, and only when the place changed. A `place` is a move to follow: it is posted only
+within half a second of the person's own input to the editor (the mouse or a touch, the wheel, a key), or of an `apply`,
+which shows the slide or sheet it worked on and may move the blocks under the view (a translation runs longer than its
+original), so the original beside it follows the agent's work. The place the document opens at is not posted: it comes
+with `ready` (`{ type: 'ready', place: { top, at } }`, the same shape), taken before any input. Nor is a place moved by
+the pages laid out again (fonts or pictures that came in) long after those, or by a `show`.
 
 | Kind | `top`: what is at the view's top edge | `at`: where the caret or the selection is, or `null` |
 | --- | --- | --- |
