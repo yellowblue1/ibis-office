@@ -98,7 +98,7 @@ impl SlideEditor {
         self.agent_input_frames = input_frames.saturating_sub(1);
         let edit_frames = self.agent_edit_frames;
         self.agent_edit_frames = edit_frames.saturating_sub(1);
-        // The drawing follows what moved the place: a frame drawn after the input may still show the place before it.
+        // The drawing follows what moved the place: a frame drawn after the move may still show the place before it.
         if !std::mem::take(&mut self.agent_place_drawn) {
             return None;
         }

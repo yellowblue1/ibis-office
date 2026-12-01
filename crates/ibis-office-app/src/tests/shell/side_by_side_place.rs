@@ -147,8 +147,9 @@ fn place_of_a_document() {
             let told = changed(&mut s).expect("an agent's edit is told");
             let Top::Block { block, .. } = after else { panic!("a document's place") };
             assert!(told.contains(&format!(r#""top":{{"block":{block},"#)), "{told}");
+            s.update(|_, _, cx| cx.notify());
             s.wait(50);
-            assert_eq!(changed(&mut s), None, "the same place is not told again");
+            assert_eq!(changed(&mut s), None, "the same place drawn again is not told again");
 
             // An edit drawn with a `show` not yet drawn (the page showing the person's move in the original) is drawn
             // after it: the edit's place is told, so the two do not stay apart.
@@ -310,6 +311,19 @@ fn place_of_a_presentation() {
             s.update(|e, window, cx| e.agent_apply(&format!(r#"[{{"op":"set_text","slide":{slide},"shape":{shape},"text":["Three"]}}]"#), window, cx)).expect("the edit");
             assert_eq!(shown(&mut s), 2);
             let told = changed(&mut s).expect("the slide the edit showed is told");
+            assert!(told.contains(r#""top":{"slide":2}"#), "{told}");
+
+            // An edit drawn with a `show` not yet drawn is drawn after it: the edit's slide is told.
+            show(&mut s, r#"{"top":{"slide":1}}"#).unwrap();
+            not_told_back(&mut s);
+            let ops = format!(r#"[{{"op":"set_text","slide":{slide},"shape":{shape},"text":["Three again"]}}]"#);
+            s.update(|e, window, cx| {
+                e.agent_show(r#"{"top":{"slide":0}}"#, window, cx).unwrap();
+                e.agent_apply(&ops, window, cx)
+            })
+            .expect("the edit");
+            assert_eq!(shown(&mut s), 2);
+            let told = changed(&mut s).expect("the edit drawn after a show is told");
             assert!(told.contains(r#""top":{"slide":2}"#), "{told}");
         }
 
